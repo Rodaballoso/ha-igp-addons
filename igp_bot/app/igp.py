@@ -161,8 +161,9 @@ class IGP:
 
     # ── única acción permitida ──
     def train(self, focus_type, rows, intensity, csrf):
-        fields = [("intensity", str(intensity))]
-        for r in rows:
-            fields += [("c[]", r["id"]), (r["id"], r["focus"])]
+        # mismo orden y campos que el formulario del navegador: intensidad, casilla «todos» (0), filas, rasgos
+        fields = [("intensity", str(intensity)), ("c[]", "0")]
+        fields += [("c[]", r["id"]) for r in rows]
+        fields += [(r["id"], r["focus"]) for r in rows]
         fields += [("csrfName", csrf["name"]), ("csrfToken", csrf["token"])]
         return self._post(f"/index.php?action=send&addon=igp&type=train&focus={focus_type}&jsReply=train&ajax=1", fields)

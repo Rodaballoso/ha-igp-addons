@@ -321,6 +321,13 @@ class Bot:
                 self.event("warn", "No pude leer CSRF o tokens: no se entrena")
                 continue
             resp = self.igp.train(gtype, rows, n, pre["csrf"])
+            if resp.get("_status", 200) >= 500:
+                # ¿se aplicó pese al error? Solo se reintenta si la salud no ha cambiado (nunca doble entreno)
+                chk = self.igp.fetch("p=training", retries=6)
+                now_h = {a["id"]: a["health"] for a in parse_rows(chk.get("vars", {}).get(key))} if self.igp.is_logged(chk) else {}
+                if now_h and all(now_h.get(r["id"]) == r["health"] for r in rows) and chk.get("csrf", {}).get("name"):
+                    log.info("Entrenamiento %s: error 500 sin efecto; reintento único", gtype)
+                    resp = self.igp.train(gtype, rows, n, chk["csrf"])
             st = resp.get("status") if isinstance(resp, dict) else None
             resp_info = (f"HTTP {resp.get('_status')} · claves {sorted(k for k in resp if k not in ('csrf', '_raw'))[:10]}"
                          + (f" · status {re.sub('<[^>]+>', ' ', str(st))[:160]}" if st else "")
