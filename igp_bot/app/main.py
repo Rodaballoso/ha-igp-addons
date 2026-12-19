@@ -97,6 +97,7 @@ class Handler(BaseHTTPRequestHandler):
             "sim-on": lambda: BOT.s.update(dryRunOverride=True),
             "sim-off": lambda: BOT.s.update(dryRunOverride=False),
             "unlock": lambda: BOT.s.update(tokenLock=False),
+            "login": lambda: threading.Thread(target=BOT.login_now, daemon=True).start(),
             "relearn": lambda: (BOT.s.update(bootstrapped=False, learn={}),
                                 threading.Thread(target=BOT.refresh_cycle, daemon=True).start()),
         }

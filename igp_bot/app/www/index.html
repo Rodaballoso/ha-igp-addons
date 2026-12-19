@@ -55,6 +55,7 @@ svg text{fill:var(--mut);font-size:10px}.pill{padding:2px 7px;border-radius:6px;
     <h2>Control</h2>
     <div class="row" style="gap:8px">
       <button onclick="act('refresh')">↻ Actualizar</button>
+      <button onclick="act('login')">Iniciar sesión</button>
       <button class="pri" onclick="act('train')">Entrenar ahora</button>
       <button id="btnPause" onclick="act(S.flags.paused?'resume':'pause')">Pausar</button>
       <button id="btnSim" onclick="toggleSim()">Modo</button>
@@ -90,7 +91,7 @@ const G=k=>S?.groupNames?.[k]||k;
 const badge=(el,cls,t)=>{el.className='badge '+cls;el.innerHTML='<i></i>'+t};
 
 async function load(){try{const r=await fetch('api/state',{cache:'no-store'});S=await r.json();render()}catch(e){$('upd').textContent='Sin conexión con el bot'}}
-async function act(a){await fetch('api/'+a,{method:'POST'});setTimeout(load,a==='refresh'||a==='train'?4000:300)}
+async function act(a){await fetch('api/'+a,{method:'POST'});setTimeout(load,['refresh','train','login'].includes(a)?5000:300)}
 function toggleSim(){if(S.flags.dryRun){if(confirm('¿Activar el modo REAL? El bot entrenará de verdad (la guardia de tokens sigue activa).'))act('sim-off')}else act('sim-on')}
 
 function render(){

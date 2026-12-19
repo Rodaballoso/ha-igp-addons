@@ -242,6 +242,17 @@ class Bot:
         opts = [x for x in opts if x[1] < 100]
         return min(opts, key=lambda x: x[1])[0] if opts else None
 
+    def login_now(self):
+        with self.lock:
+            try:
+                self.igp.ensure_login(force=True)
+                self.event("info", "Sesión iniciada correctamente")
+            except Exception as e:
+                self.event("error", str(e))
+                self.s["errors"] = [str(e)]
+            self.save()
+        self.refresh_cycle()
+
     # ════════════ ENTRENAMIENTO ════════════
     def train_cycle(self):
         with self.lock:
