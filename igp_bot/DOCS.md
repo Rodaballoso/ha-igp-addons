@@ -37,7 +37,9 @@ entrenamiento: si bajan, el auto-entreno queda bloqueado hasta que lo desbloquee
 |---|---|---|
 | `username` / `password` | — | Tu correo y contraseña de iGP. Se guardan solo en tu Home Assistant. |
 | `dry_run` | `true` | Simulación: calcula y registra, no entrena. Cámbialo en el panel o aquí. |
-| `focus_mode` | `auto` | `auto`, `all`, `ability`, `mental`, `physical` |
+| `focus_mode` | `auto` | `auto` (grupo más flojo), `priority` (sigue `skill_focus_order`), `all`, `ability`, `mental`, `physical` |
+| `skill_focus_order` | `ability,mental,physical` | Orden del modo `priority` |
+| `season_reset_pct` | `0` | Reajuste extra de fin de temporada. El juego actual aplica la atrofia por carrera; déjalo en 0 salvo que veas lo contrario |
 | `regen_safety` | `0.85` | Fracción de la regeneración anunciada que se da por segura |
 | `race_margin_min` | `20` | Minutos antes de la salida en que la salud debe ser 100 % |
 | `spare_ticks` | `1` | Horas extra de colchón |

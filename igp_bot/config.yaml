@@ -1,5 +1,5 @@
 name: iGP Manager Bot
-version: "1.2.1"
+version: "1.3.0"
 slug: igp_bot
 description: Entrenamiento automático (salud 100% garantizada en carrera), calculadora de paradas, informes post-carrera y panel web para iGP Manager. Nunca gasta tokens.
 url: https://igpmanager.com
@@ -32,7 +32,8 @@ options:
   car_secondary: "fuel_economy,tyre_economy"
   car_excluded: "cooling,reliability"
   research_power: 0.10
-  season_reset_pct: 10.0
+  season_reset_pct: 0.0
+  skill_focus_order: "ability,mental,physical"
   fuel_margin_laps: 1.0
 schema:
   username: str
@@ -40,7 +41,7 @@ schema:
   dry_run: bool
   train_drivers: bool
   train_pitcrew: bool
-  focus_mode: list(auto|all|ability|mental|physical)
+  focus_mode: list(auto|priority|all|ability|mental|physical)
   regen_safety: float(0.5,1)
   race_margin_min: int(0,180)
   spare_ticks: int(0,6)
@@ -54,4 +55,5 @@ schema:
   car_excluded: "str?"
   research_power: "float(0.01,1)?"
   season_reset_pct: "float(0,50)?"
+  skill_focus_order: "str?"
   fuel_margin_laps: "float(0,5)?"

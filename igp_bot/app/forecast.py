@@ -23,67 +23,80 @@ def learn_gain_per_bar(gains, p_gain):
     return (tot_gain / tot_bars, int(tot_bars)) if tot_bars >= 2 and tot_gain > 0 else (DEFAULT_GAIN_PER_BAR, int(tot_bars))
 
 
-def skill_forecast(stats, atrophy, regen, cost, p_gain, util, gains, season_end_ts, reset_pct=10.0,
-                   races_per_day=1.0, focus_mode="auto", horizon_days=240, season_days=20):
-    """Simula día a día el entrenamiento automático y devuelve cuándo llega cada habilidad al 100 %."""
+def pick_group(s, mode, order):
+    open_ = {g: ks for g, ks in GROUPS.items() if any(k in s and s[k] < 99.95 for k in ks)}
+    if not open_:
+        return None
+    if mode in GROUPS:
+        return mode if mode in open_ else None
+    if mode == "priority":
+        return next((g for g in order if g in open_), None)
+    avg = {g: sum(s[k] for k in ks if k in s) / max(1, len([k for k in ks if k in s])) for g, ks in open_.items()}
+    return min(avg, key=avg.get)                          # auto: el grupo más flojo
+
+
+def skill_forecast(stats, atrophy, regen, cost, p_gain, util, gains, season_end_ts, reset_pct=0.0,
+                   races_per_day=1.0, focus_mode="auto", horizon_days=180, season_days=20,
+                   order=("ability", "mental", "physical"), stamina_share=1.0, progress_now=0.0):
+    """Simula día a día el entrenamiento y devuelve cuándo llega cada habilidad al 100 %.
+    - Las sesiones salen de la salud regenerada (regen/h × 24 × aprovechamiento) / coste por sesión.
+    - Cada sesión suma p_gain % a la barra de progreso; cada barra completa da gpb puntos a una habilidad del grupo.
+    - Atrofia por carrera (la del tooltip del juego) y, opcionalmente, reajuste de fin de temporada."""
     gpb, nbars = learn_gain_per_bar(gains, p_gain)
     s = {k: float(v) for k, v in stats.items() if v is not None}
     if not s:
         return None
-    iters_day = regen * 24 * util / max(1, cost)            # iteraciones de entreno por día
-    pts_day = iters_day * p_gain / 100 * gpb                # % de habilidad repartible por día
+    iters_day = regen * 24 * util / max(1, cost)
+    pts_day = iters_day * p_gain / 100 * gpb
     now = time.time()
     reach = {k: (now if v >= 99.95 else None) for k, v in s.items()}
     series = {k: [[now, round(v, 2)]] for k, v in s.items()}
-    focus_hist = []
-    next_reset = season_end_ts
-    peak = {k: (v, now) for k, v in s.items()}
-    resets = []
+    focus_days, peak, resets = {}, {k: (v, now) for k, v in s.items()}, []
+    next_reset = season_end_ts if reset_pct else None
     for day in range(1, horizon_days + 1):
         t = now + day * DAY
-        if focus_mode in GROUPS:
-            grp = focus_mode
-        else:
-            cand = {g: sum(s[k] for k in ks if k in s) / max(1, len([k for k in ks if k in s]))
-                    for g, ks in GROUPS.items() if any(k in s and s[k] < 99.95 for k in ks)}
-            grp = min(cand, key=cand.get) if cand else None
+        grp = pick_group(s, focus_mode, order)
         if focus_mode == "all":
             targets = [k for k in s if s[k] < 99.95]
         else:
             targets = [k for k in GROUPS.get(grp, []) if k in s and s[k] < 99.95]
         if targets:
-            share = pts_day / len(targets)
+            gain = pts_day * (stamina_share if grp == "physical" and focus_mode != "all" else 1.0)
             for k in targets:
-                s[k] = min(100.0, s[k] + share)
-        for k in s:                                          # atrofia por carrera
-            s[k] = max(0.0, s[k] + atrophy.get(k, -0.04) * races_per_day)
+                s[k] = min(100.0, s[k] + gain / len(targets))
+            key = "all" if focus_mode == "all" else grp
+            focus_days[key] = focus_days.get(key, 0) + 1
+        for k in s:
+            if s[k] < 100:
+                s[k] = max(0.0, s[k] + atrophy.get(k, -0.04) * races_per_day)
         if next_reset and t >= next_reset:
-            for k in s:                                      # reajuste de fin de cada temporada
+            for k in s:
                 s[k] *= (1 - reset_pct / 100)
             resets.append(next_reset)
             next_reset += season_days * DAY
-        focus_hist.append(grp)
         for k, v in s.items():
             if reach[k] is None and v >= 99.95:
                 reach[k] = t
             if v > peak[k][0]:
                 peak[k] = (v, t)
-            if day % 2 == 0 or day < 15:
-                series[k].append([t, round(v, 2)])
+            series[k].append([t, round(v, 2)])
         if all(r is not None for r in reach.values()):
             break
     per_stat = {k: {"now": round(stats[k], 2), "reach": reach[k],
                     "days": round((reach[k] - now) / DAY, 1) if reach[k] else None,
-                    "peak": round(peak[k][0], 1), "peakTs": peak[k][1]} for k in s}
-    # tope de equilibrio por temporada si el grupo se entrenara en exclusiva: gana G por temporada y pierde reset%
-    per_season = pts_day * season_days
-    eq = {g: min(100.0, (per_season / len(ks) + sum(atrophy.get(k, -0.04) for k in ks) / len(ks) * season_days * races_per_day)
-                 / (reset_pct / 100) * (1 - reset_pct / 100)) if reset_pct else 100.0 for g, ks in GROUPS.items()}
-    return {"perStat": per_stat, "series": series, "gainPerBar": round(gpb, 3), "barsObserved": nbars,
+                    "peak": round(peak[k][0], 1), "peakTs": peak[k][1],
+                    "rate": round((series[k][min(7, len(series[k]) - 1)][1] - stats[k]) / max(1, min(7, len(series[k]) - 1)), 3)}
+               for k in s}
+    def grp_reach(ks):
+        r = [per_stat[k]["reach"] for k in ks if k in per_stat]
+        return max(r) if r and all(r) else None
+    return {"mode": focus_mode, "perStat": per_stat, "series": series, "gainPerBar": round(gpb, 3), "barsObserved": nbars,
             "itersDay": round(iters_day, 1), "ptsDay": round(pts_day, 2), "util": round(util, 2),
-            "seasonEnd": season_end_ts, "resetPct": reset_pct, "resets": resets[:6], "seasonDays": season_days,
-            "equilibrium": {g: round(v, 1) for g, v in eq.items()},
-            "focusOrder": [g for i, g in enumerate(focus_hist) if g and (i == 0 or focus_hist[i - 1] != g)][:6]}
+            "seasonEnd": season_end_ts, "resetPct": reset_pct, "resets": resets, "seasonDays": season_days,
+            "staminaShare": stamina_share, "focusDays": focus_days,
+            "groupReach": {g: grp_reach(ks) for g, ks in GROUPS.items()}, "allReach": grp_reach(list(s)),
+            "sessionsToNextPoint": round(max(0.0, 100 - progress_now) / p_gain, 1) if p_gain else None,
+            "pointsPerSession": round(p_gain / 100 * gpb, 3)}
 
 
 def car_plan(attrs, dp_now, dp_per_race, races_left, research_power, priority, secondary, excluded, cap=300):

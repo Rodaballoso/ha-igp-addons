@@ -279,7 +279,8 @@ OPT_DEFAULTS = {"dry_run": True, "train_drivers": True, "train_pitcrew": True, "
                 "race_margin_min": 20, "spare_ticks": 1, "strategy_from_h": 48, "min_tyre_end": 10, "max_stops": 4,
                 "history_races": 15, "refresh_min": 15, "car_priority": "acceleration,braking,downforce,handling",
                 "car_secondary": "fuel_economy,tyre_economy", "car_excluded": "cooling,reliability",
-                "research_power": 0.10, "season_reset_pct": 10.0, "fuel_margin_laps": 1.0}
+                "research_power": 0.10, "season_reset_pct": 0.0, "fuel_margin_laps": 1.0,
+                "skill_focus_order": "ability,mental,physical"}
 
 
 class Bot:
@@ -335,7 +336,7 @@ class Bot:
 
     def driver_focus(self, row):
         fm = self.o["focus_mode"]
-        if fm != "auto":
+        if fm not in ("auto", "priority"):
             return fm, {}
         d = self.igp.fetch(f"d=driver&id={row['id']}").get("vars", {})
         stats = {k: num(txt(d.get(k))) for g in DRIVER_GROUPS.values() for k in g}
@@ -349,7 +350,12 @@ class Bot:
                 atro[k[1:]] = float(m.group(1))
         extra = {"stats": {k[1:]: v for k, v in stats.items()}, "groups": {g: round(v, 1) for g, v in scores.items()},
                  "experience": num(txt(d.get("sExperience"))), "talent": num(txt(d.get("sTalent"))),
-                 "age": num(txt(d.get("sAge"))), "regen": float(rg.group(1)) if rg else None, "atrophy": atro}
+                 "age": num(txt(d.get("sAge"))), "regen": float(rg.group(1)) if rg else None, "atrophy": atro,
+                 "bmi": num(txt(d.get("sBmi"))), "weight": num(txt(d.get("sWeight"))), "height": num(txt(d.get("sHeight")))}
+        if fm == "priority":
+            order = [x.strip() for x in str(self.o.get("skill_focus_order", "")).split(",") if x.strip() in DRIVER_GROUPS] or ["ability", "mental", "physical"]
+            pick = next((g for g in order if g in scores), None)
+            return (pick or "all"), extra
         return (min(scores, key=scores.get) if scores else "all"), extra
 
     def crew_focus(self, row, crew):
@@ -594,17 +600,25 @@ class Bot:
             rv0 = race.get("vars", {}) if race else {}
             rnd0 = re.match(r"(\d+)/(\d+)", f"{txt(rv0.get('raceRoundNum'))}/{txt(rv0.get('raceTotalRounds'))}")
             season_end = race_ts + (int(rnd0.group(2)) - int(rnd0.group(1))) * 86400 + 7200 if rnd0 and race_ts else None
+            order = [x.strip() for x in str(self.o.get("skill_focus_order", "")).split(",") if x.strip() in FC.GROUPS] or ["ability", "mental", "physical"]
             for d in drivers:
                 det = d["detail"] or {}
                 if det.get("stats"):
-                    d["skillForecast"] = FC.skill_forecast(det["stats"], det.get("atrophy", {}), d["regen"], d["cost"],
-                                                           d.get("pgain") or 56, max(0.5, util), self.s["gains"], season_end,
-                                                           self.o["season_reset_pct"], 1.0, self.o["focus_mode"],
-                                                           season_days=int(rnd0.group(2)) if rnd0 else 20)
-                    d["skillForecastAbility"] = FC.skill_forecast(det["stats"], det.get("atrophy", {}), d["regen"], d["cost"],
-                                                           d.get("pgain") or 56, max(0.5, util), self.s["gains"], season_end,
-                                                           self.o["season_reset_pct"], 1.0, "ability",
-                                                           season_days=int(rnd0.group(2)) if rnd0 else 20)
+                    bmi = det.get("bmi")
+                    share = 1.0 if bmi is None or 18.5 <= bmi <= 24.9 else 0.5   # Físico reparte entre resistencia y peso
+                    cur = self.o["focus_mode"]
+                    sc = {}
+                    for mode in dict.fromkeys([cur, "auto", "priority", "ability", "mental", "all"]):
+                        sc[mode] = FC.skill_forecast(det["stats"], det.get("atrophy", {}), d["regen"], d["cost"],
+                                                     d.get("pgain") or 56, max(0.5, util), self.s["gains"], season_end,
+                                                     self.o["season_reset_pct"], 1.0, mode,
+                                                     season_days=int(rnd0.group(2)) if rnd0 else 20, order=order,
+                                                     stamina_share=share, progress_now=d.get("progress") or 0)
+                    d["skillForecast"] = sc[cur]
+                    d["skillScenarios"] = {m: {k: v for k, v in x.items() if k != "series"} for m, x in sc.items()}
+                    d["skillScenarioSeries"] = {m: x["series"] for m, x in sc.items()}
+                    d["skillMode"] = cur
+                    d["skillOrder"] = order
         except Exception:
             log.exception("previsor habilidades")
         # habilidades (cada 2 h)
@@ -1080,7 +1094,7 @@ class Bot:
                           "configured": bool(self.o.get("username") and self.o.get("password"))},
                 "config": {k: self.o[k] for k in ("train_drivers", "train_pitcrew", "focus_mode", "regen_safety",
                                                   "race_margin_min", "spare_ticks", "min_tyre_end", "strategy_from_h",
-                                                  "research_power", "season_reset_pct", "fuel_margin_laps")},
+                                                  "research_power", "season_reset_pct", "fuel_margin_laps", "skill_focus_order")},
                 "carRoles": {"priority": self.attr_list("car_priority"), "secondary": self.attr_list("car_secondary"),
                              "excluded": self.attr_list("car_excluded")},
                 "groupNames": GROUP_ES, "attrNames": ATTR_ES, "statNames": STAT_ES, "finNames": FIN_ES,

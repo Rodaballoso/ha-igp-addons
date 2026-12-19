@@ -44,6 +44,10 @@ svg text{fill:var(--mut);font-size:10px}.pill{padding:2px 7px;border-radius:6px;
 .hbv{text-align:right;color:var(--mut)}
 nav.tabs{display:flex;gap:6px;padding:10px 16px 0;max-width:1400px;margin:auto;overflow-x:auto}nav.tabs button.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
 [data-tab]{display:none}[data-tab].show{display:block}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.kpi{background:#1b1f28;border-radius:10px;padding:8px 10px}.kv2{font-size:20px;font-weight:700}
+.chip{padding:3px 9px;font-size:12px;border-radius:99px}.chip.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+.skt td,.skt th{padding:4px 6px;white-space:nowrap}.skt .sel{background:rgba(74,163,255,.08)}.skt tr.grp td{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px;padding-top:8px}
+code{background:#232835;padding:1px 5px;border-radius:4px}
 </style>
 </head>
 <body>
@@ -242,18 +246,49 @@ function renderFinance(s){const el=$('gFin');const fh=S.finHist||[];const f=s.fi
 
 
 /* Previsión de habilidades */
-function renderSkillFc(s){const el=$('gSkillFc');const d=(s.drivers||[])[0];const f=d?.skillForecast;
-  if(!f){el.innerHTML='<h2>Previsión de habilidades</h2>'+empty('Sin datos del piloto.');return}
-  const keys=Object.keys(f.perStat);const ser=f.series||{};
-  const fa=d.skillForecastAbility;const when=p=>p?(p.reach?`<b style="color:var(--ok)">${fmtD(p.reach)}</b> <span class="mut">(${nf(p.days,0)} d)</span>`:`<span style="color:var(--warn)">no llega</span> <span class="mut">máx. ${nf(p.peak,0)}%</span>`):'—';
-  const rows=keys.map(k=>{const p=f.perStat[k];const q=fa?.perStat?.[k];const isAb=['Fast','Slow','Defending','Attacking'].includes(k);return `<tr><td>${esc(S.statNames[k]||k)}</td><td class="num">${nf(p.now,1)}%</td><td class="num">${when(p)}</td><td class="num">${isAb?when(q):'<span class="mut">—</span>'}</td></tr>`}).join('');
-  const groups=[['ability','Habilidad de conducción',['Fast','Slow','Defending','Attacking'],C1],['mental','Mental',['Composure','Focus','Morale','Knowledge'],C2],['physical','Físico',['Stamina'],C3]];
-  const gser=groups.map(([g,n,ks,c])=>{const base=ser[ks[0]]||[];return {name:n,color:c,pts:base.map((pt,i)=>[pt[0],ks.reduce((a,k)=>a+((ser[k]||[])[i]?.[1]??0),0)/ks.length])}});
+let SKSC=null,SKGR=(()=>{try{return localStorage.getItem('igpSkGr')||'ability'}catch(e){return 'ability'}})();
+const MODE_ES={auto:'Automático (el más flojo)',priority:'Prioridad',ability:'Solo conducción',mental:'Solo mental',physical:'Solo físico',all:'Todo'};
+const GRP={ability:['Fast','Slow','Defending','Attacking'],mental:['Composure','Focus','Morale','Knowledge'],physical:['Stamina']};
+function skSet(k,v){if(k==='sc')SKSC=v;else{SKGR=v;try{localStorage.setItem('igpSkGr',v)}catch(e){}}renderSkillFc(S.snapshot)}
+function renderSkillFc(s){const el=$('gSkillFc');const d=(s.drivers||[])[0];const scs=d?.skillScenarios;
+  if(!scs){el.innerHTML='<h2>Previsión de habilidades</h2>'+empty('Sin datos del piloto.');return}
+  const cur=d.skillMode||'auto';const modes=Object.keys(scs);if(!SKSC||!scs[SKSC])SKSC=cur;
+  const f=scs[SKSC],ser=(d.skillScenarioSeries||{})[SKSC]||{};const now=Date.now()/1000;
+  const dd=t=>t?Math.round((t-now)/86400):null;
+  const best=modes.reduce((a,m)=>{const r=scs[m].groupReach?.ability;return r&&(!a||r<scs[a].groupReach.ability)?m:a},null);
+  const bestAll=modes.reduce((a,m)=>{const r=scs[m].allReach;return r&&(!a||r<scs[a].allReach)?m:a},null);
+  // KPIs
+  const sesH=f.itersDay/24, nextH=f.sessionsToNextPoint!=null?f.sessionsToNextPoint/sesH:null;
+  const kpi=(v,l,sub)=>`<div class="kpi"><div class="kv2 num">${v}</div><div class="small">${l}</div>${sub?`<div class="small mut">${sub}</div>`:''}</div>`;
+  // gráfica
+  const ks=GRP[SKGR]||GRP.ability;const cols=[C1,C2,C3,C4];
+  const reachMax=Math.max(...ks.map(k=>f.perStat[k]?.reach||0));const xMax=Math.min(now+180*86400,Math.max(now+21*86400,(reachMax||now+120*86400)+7*86400));
+  const dashes=[null,'7 4','2 4','10 3 2 3'];const series=ks.map((k,i)=>({name:S.statNames[k]||k,color:cols[i],dash:dashes[i],pts:(ser[k]||[]).filter(p=>p[0]<=xMax)}));
+  const markers=ks.map((k,i)=>f.perStat[k]?.reach?{x:f.perStat[k].reach,y:100,color:cols[i],title:`${S.statNames[k]} al 100%: ${fmtD(f.perStat[k].reach)}`}:null).filter(Boolean);
+  const ymin=Math.max(0,Math.floor(Math.min(...ks.map(k=>f.perStat[k]?.now??100))/5)*5-5);
+  const chips=(arr,curv,key,lab)=>arr.map(x=>`<button class="chip ${x===curv?'on':''}" onclick="skSet('${key}','${x}')">${lab(x)}</button>`).join('');
+  // tabla por escenario
+  const head=modes.map(m=>`<th class="${m===SKSC?'sel':''}">${esc(MODE_ES[m]||m)}${m===cur?' <span class="pill" style="padding:0 5px">activo</span>':''}</th>`).join('');
+  const cell=(m,k)=>{const p=scs[m].perStat[k];if(!p)return '<td>—</td>';const r=p.reach;const bestR=Math.min(...modes.map(x=>scs[x].perStat[k]?.reach||Infinity));
+    return `<td class="num ${m===SKSC?'sel':''}">${r?`<span style="${r===bestR?'color:var(--ok);font-weight:600':''}">${fmtD(r)}</span> <span class="mut">${dd(r)} d</span>`:`<span class="mut">máx ${nf(p.peak,0)}%</span>`}</td>`};
+  const rows=Object.keys(GRP).flatMap(g=>[`<tr class="grp"><td colspan="${modes.length+2}">${esc(G(g))}</td></tr>`,...GRP[g].filter(k=>f.perStat[k]).map(k=>`<tr><td>${esc(S.statNames[k]||k)}</td><td class="num">${nf(f.perStat[k].now,1)}%</td>${modes.map(m=>cell(m,k)).join('')}</tr>`)]).join('')+
+    `<tr class="grp"><td>Todo al 100%</td><td></td>${modes.map(m=>`<td class="num ${m===SKSC?'sel':''}">${scs[m].allReach?`<b style="${m===bestAll?'color:var(--ok)':''}">${fmtD(scs[m].allReach)}</b> <span class="mut">${dd(scs[m].allReach)} d</span>`:'<span class="mut">nunca</span>'}</td>`).join('')}</tr>`;
+  // calibración real vs previsto
+  const sh=(S.statHist||[]).filter(x=>x.drivers?.[d.id]);let calib='';
+  if(sh.length>=2&&sh[sh.length-1].ts-sh[0].ts>86400){const a0=sh.find(x=>x.ts>=sh[sh.length-1].ts-7*86400)||sh[0],a1=sh[sh.length-1],days=(a1.ts-a0.ts)/86400;
+    const real=ks.map(k=>({k,real:((a1.drivers[d.id].stats[k]??0)-(a0.drivers[d.id].stats[k]??0))/days,pred:scs[cur].perStat[k]?.rate}));
+    calib=`<div class="small mut" style="margin-top:6px">Real últimos ${nf(days,1)} días vs previsto (modo activo): ${real.map(r=>`${esc(S.statNames[r.k])} ${r.real>=0?'+':''}${nf(r.real,2)}/d (prev. ${nf(r.pred,2)})`).join(' · ')}</div>`}
+  const det=d.detail||{};const rec=best&&best!==cur?`Para tener <b>Conducción al 100%</b> antes, el modo <b>${esc(MODE_ES[best])}</b> lo consigue el <b>${fmtD(scs[best].groupReach.ability)}</b> (${dd(scs[best].groupReach.ability)} d) frente al ${scs[cur].groupReach?.ability?fmtD(scs[cur].groupReach.ability):'nunca'} del modo activo. Cámbialo en la configuración: <code>focus_mode: ${best}</code>.`:`El modo activo ya es el más rápido para Conducción.`;
   el.innerHTML=`<h2>Previsión de habilidades · ¿cuándo llega cada una al 100%?</h2>
-  <div class="grid2"><div>${lineChart({h:200,series:gser,yMax:100,yFmt:v=>nf(v,0)+'%',vlines:(f.resets||[]).map((t,i)=>({x:t,label:i?'':'fin de temporada',color:'#8b93a7'})),legendExtra:'<span class="mut">media por grupo · líneas punteadas = fin de temporada</span>'})}</div>
-  <div><table class="small"><tr><th>Habilidad</th><th>Ahora</th><th>100% con rasgo automático</th><th>100% entrenando solo conducción</th></tr>${rows}</table></div></div>
-  <div class="small mut" style="margin-top:8px">Supuestos: <b>${nf(f.itersDay,1)}</b> sesiones de 10% de salud al día (aprovechamiento ${nf(f.util*100,0)}%) · <b>${nf(f.ptsDay,2)}</b> puntos de habilidad/día repartidos entre el grupo que se entrena · ganancia por barra de progreso completa: <b>${nf(f.gainPerBar,2)}</b> (${f.barsObserved?`aprendido de ${f.barsObserved} barras`:'valor observado inicial'}) · reajuste de −${nf(f.resetPct,0)}% al final de cada temporada de ${f.seasonDays} carreras.
-  <br>Tope de equilibrio si un grupo se entrenara en exclusiva: ${Object.entries(f.equilibrium||{}).map(([g,v])=>`${esc(G(g))} ${nf(v,0)}%`).join(' · ')}. Orden de entreno previsto: ${(f.focusOrder||[]).map(g=>esc(G(g))).join(' → ')}.</div>`}
+  <div class="kpis">${kpi(nf(f.itersDay,1),'sesiones de entreno/día',`${nf(sesH,2)}/h · aprovechamiento ${nf(f.util*100,0)}%`)}${kpi('+'+nf(f.pointsPerSession,3),'puntos por sesión',`${nf(f.gainPerBar,2)} por barra · ${f.barsObserved?f.barsObserved+' barras observadas':'valor inicial'}`)}${kpi('+'+nf(f.ptsDay,2),'puntos/día al grupo',`atrofia ${nf(Object.values(det.atrophy||{})[0]??-0.04,2)}%/carrera`)}${kpi(nextH!=null?nf(nextH,1)+' h':'—','próxima subida',`${nf(f.sessionsToNextPoint,1)} sesiones (barra ${Math.floor(d.progress||0)}%)`)}${kpi(scs[cur].allReach?fmtD(scs[cur].allReach):'nunca','todo al 100% (modo activo)',esc(MODE_ES[cur]))}</div>
+  <div class="alert" style="margin:10px 0">${rec}</div>
+  <div class="row" style="gap:6px;margin-bottom:4px"><span class="small mut">Escenario:</span>${chips(modes,SKSC,'sc',m=>esc(MODE_ES[m]||m))}</div>
+  <div class="row" style="gap:6px;margin-bottom:6px"><span class="small mut">Grupo:</span>${chips(Object.keys(GRP),SKGR,'gr',g=>esc(G(g)))}</div>
+  <div class="grid2"><div>${lineChart({h:230,series,markers,yMin:ymin,yMax:100,yTicks:[ymin,Math.round((ymin+100)/2),100],yFmt:v=>nf(v,0)+'%',xMin:now,xMax,
+     bands:[{pts:[[now,100],[xMax,100]],base:99.5,color:'#3ccf7a',op:.5}],vlines:(f.resets||[]).map((t,i)=>({x:t,label:i?'':'reajuste',color:'#8b93a7'})),xLabels:[[now,'hoy'],[(now+xMax)/2,fmtD((now+xMax)/2)],[xMax,fmtD(xMax)]],
+     legendExtra:`<span class="mut">● = llega al 100% · trazos distintos por si se superponen</span>`})}${calib}</div>
+  <div style="overflow-x:auto"><table class="small skt"><tr><th>Habilidad</th><th>Ahora</th>${head}</tr>${rows}</table></div></div>
+  <div class="small mut" style="margin-top:8px">Modelo: sesiones = ${nf(d.regen,1)}%/h × 24 h × aprovechamiento ÷ ${d.cost}% por sesión · cada sesión suma ${nf(d.pgain||56,0)}% a la barra y cada barra completa da ${nf(f.gainPerBar,2)} puntos a una habilidad del grupo (al azar; se reparte a partes iguales) · atrofia por carrera del juego${f.resetPct?` + reajuste de −${nf(f.resetPct,0)}% cada ${f.seasonDays} carreras`:' (sin reajuste extra de temporada: el sistema actual la aplica por carrera)'}${f.staminaShare<1?` · IMC ${nf(det.bmi,1)} fuera del rango ideal: la mitad de las sesiones de Físico van a ajustar el peso`:''} · orden de prioridad: ${(d.skillOrder||[]).map(g=>esc(G(g))).join(' → ')}.</div>`}
 
 /* Plan de desarrollo */
 function renderCarPlan(s){const el=$('gCarPlan');const d=s.car?.design;const p=d?.plan;
