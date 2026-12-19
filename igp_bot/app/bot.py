@@ -320,7 +320,12 @@ class Bot:
             if not pre.get("csrf", {}).get("name") or tok_before < 0:
                 self.event("warn", "No pude leer CSRF o tokens: no se entrena")
                 continue
-            self.igp.train(gtype, rows, n, pre["csrf"])
+            resp = self.igp.train(gtype, rows, n, pre["csrf"])
+            st = resp.get("status") if isinstance(resp, dict) else None
+            resp_info = (f"HTTP {resp.get('_status')} · claves {sorted(k for k in resp if k not in ('csrf', '_raw'))[:10]}"
+                         + (f" · status {re.sub('<[^>]+>', ' ', str(st))[:160]}" if st else "")
+                         + (f" · raw {resp['_raw'][:120]!r}" if resp.get('_raw') else ""))
+            log.info("Respuesta entrenamiento %s: %s", gtype, resp_info)
             post = self.igp.fetch("p=training", retries=6)
             tok_after = int(post.get("_tokens", -1)) if self.igp.is_logged(post) else -1
             if tok_after < 0:
@@ -333,6 +338,10 @@ class Bot:
                 self.event("lock", f"🔒 Tokens {tok_before} → {tok_after} tras entrenar. Auto-entreno BLOQUEADO.")
                 return
             after = parse_rows(post.get("vars", {}).get(key))
+            before = {r["id"]: r["health"] for r in rows}
+            if not any(a["health"] < before.get(a["id"], 0) for a in after):
+                self.event("warn", f"iGP no aplicó el entrenamiento de {label.lower()} ({resp_info})")
+                continue
             self.event("train", f"Entrenado {label.lower()} {n}x ({desc}) → " +
                        " | ".join(f"{a['name']}: {int(a['health'])}% salud, {a['progress']}% progreso" for a in after))
             for a in after:
