@@ -601,6 +601,10 @@ class Bot:
                                                            d.get("pgain") or 56, max(0.5, util), self.s["gains"], season_end,
                                                            self.o["season_reset_pct"], 1.0, self.o["focus_mode"],
                                                            season_days=int(rnd0.group(2)) if rnd0 else 20)
+                    d["skillForecastAbility"] = FC.skill_forecast(det["stats"], det.get("atrophy", {}), d["regen"], d["cost"],
+                                                           d.get("pgain") or 56, max(0.5, util), self.s["gains"], season_end,
+                                                           self.o["season_reset_pct"], 1.0, "ability",
+                                                           season_days=int(rnd0.group(2)) if rnd0 else 20)
         except Exception:
             log.exception("previsor habilidades")
         # habilidades (cada 2 h)

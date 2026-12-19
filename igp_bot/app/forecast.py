@@ -101,15 +101,25 @@ def car_plan(attrs, dp_now, dp_per_race, races_left, research_power, priority, s
         research = max(pr_gaps, key=pr_gaps.get) if pr_gaps else (max((k for k in gaps if gaps[k] > 0), key=gaps.get, default=None))
         # reparto de DP: igualar diferencias en prioritarios (sin tocar lo investigado); si no hay, al más bajo
         alloc = {}
-        pool = [k for k in priority if k in mine and k != research and mine[k] < cap]
         budget = int(dp)
-        while budget > 0 and pool:
-            k = max(pool, key=lambda x: (mx[x] - mine[x], -mine[x]))
+        prio = [k for k in priority if k in mine]
+        while budget > 0:
+            # 1) cerrar la diferencia con el líder en prioritarios no investigados
+            pool = [k for k in prio if k != research and mine[k] < min(cap, mx[k])]
+            # 2) después, el investigado (cerrar su diferencia directamente)
+            if not pool and research in prio and mine[research] < min(cap, mx[research]):
+                pool = [research]
+            # 3) si ya igualas al líder en todo, subir el prioritario más bajo
+            if not pool:
+                pool = [k for k in prio if mine[k] < cap]
+                if not pool:
+                    break
+                k = min(pool, key=lambda x: mine[x])
+            else:
+                k = max(pool, key=lambda x: (mx[x] - mine[x], -mine[x]))
             alloc[k] = alloc.get(k, 0) + 1
             mine[k] += 1
             budget -= 1
-            if mine[k] >= cap:
-                pool.remove(k)
         dp = budget
         gain = round(max(0.0, mx[research] - mine[research]) * research_power) if research else 0
         if research:

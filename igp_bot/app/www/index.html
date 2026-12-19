@@ -245,12 +245,13 @@ function renderFinance(s){const el=$('gFin');const fh=S.finHist||[];const f=s.fi
 function renderSkillFc(s){const el=$('gSkillFc');const d=(s.drivers||[])[0];const f=d?.skillForecast;
   if(!f){el.innerHTML='<h2>Previsión de habilidades</h2>'+empty('Sin datos del piloto.');return}
   const keys=Object.keys(f.perStat);const ser=f.series||{};
-  const rows=keys.map(k=>{const p=f.perStat[k];return `<tr><td>${esc(S.statNames[k]||k)}</td><td class="num">${nf(p.now,1)}%</td><td class="num">${p.reach?`<b style="color:var(--ok)">${fmtD(p.reach)}</b> <span class="mut">(${nf(p.days,0)} d)</span>`:`<span style="color:var(--warn)">no llega</span>`}</td><td class="num">${nf(p.peak,1)}%${p.reach?'':` <span class="mut">${fmtD(p.peakTs)}</span>`}</td></tr>`}).join('');
+  const fa=d.skillForecastAbility;const when=p=>p?(p.reach?`<b style="color:var(--ok)">${fmtD(p.reach)}</b> <span class="mut">(${nf(p.days,0)} d)</span>`:`<span style="color:var(--warn)">no llega</span> <span class="mut">máx. ${nf(p.peak,0)}%</span>`):'—';
+  const rows=keys.map(k=>{const p=f.perStat[k];const q=fa?.perStat?.[k];const isAb=['Fast','Slow','Defending','Attacking'].includes(k);return `<tr><td>${esc(S.statNames[k]||k)}</td><td class="num">${nf(p.now,1)}%</td><td class="num">${when(p)}</td><td class="num">${isAb?when(q):'<span class="mut">—</span>'}</td></tr>`}).join('');
   const groups=[['ability','Habilidad de conducción',['Fast','Slow','Defending','Attacking'],C1],['mental','Mental',['Composure','Focus','Morale','Knowledge'],C2],['physical','Físico',['Stamina'],C3]];
   const gser=groups.map(([g,n,ks,c])=>{const base=ser[ks[0]]||[];return {name:n,color:c,pts:base.map((pt,i)=>[pt[0],ks.reduce((a,k)=>a+((ser[k]||[])[i]?.[1]??0),0)/ks.length])}});
   el.innerHTML=`<h2>Previsión de habilidades · ¿cuándo llega cada una al 100%?</h2>
   <div class="grid2"><div>${lineChart({h:200,series:gser,yMax:100,yFmt:v=>nf(v,0)+'%',vlines:(f.resets||[]).map((t,i)=>({x:t,label:i?'':'fin de temporada',color:'#8b93a7'})),legendExtra:'<span class="mut">media por grupo · líneas punteadas = fin de temporada</span>'})}</div>
-  <div><table class="small"><tr><th>Habilidad</th><th>Ahora</th><th>100% el…</th><th>Máximo previsto</th></tr>${rows}</table></div></div>
+  <div><table class="small"><tr><th>Habilidad</th><th>Ahora</th><th>100% con rasgo automático</th><th>100% entrenando solo conducción</th></tr>${rows}</table></div></div>
   <div class="small mut" style="margin-top:8px">Supuestos: <b>${nf(f.itersDay,1)}</b> sesiones de 10% de salud al día (aprovechamiento ${nf(f.util*100,0)}%) · <b>${nf(f.ptsDay,2)}</b> puntos de habilidad/día repartidos entre el grupo que se entrena · ganancia por barra de progreso completa: <b>${nf(f.gainPerBar,2)}</b> (${f.barsObserved?`aprendido de ${f.barsObserved} barras`:'valor observado inicial'}) · reajuste de −${nf(f.resetPct,0)}% al final de cada temporada de ${f.seasonDays} carreras.
   <br>Tope de equilibrio si un grupo se entrenara en exclusiva: ${Object.entries(f.equilibrium||{}).map(([g,v])=>`${esc(G(g))} ${nf(v,0)}%`).join(' · ')}. Orden de entreno previsto: ${(f.focusOrder||[]).map(g=>esc(G(g))).join(' → ')}.</div>`}
 
