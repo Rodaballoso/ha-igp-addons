@@ -110,6 +110,7 @@ class IGP:
             raise AuthError("Sin sesión; siguiente intento de login en unos minutos (o pulsa «Iniciar sesión» en el panel)")
         self.last_login_try = time.time()
         steps = []
+        self.jar.clear()                               # empezar limpio: sin restos de sesiones fallidas
         app = self._req("/app/")                       # cookies iniciales, como el navegador
         steps.append(f"app {app.get('_status')}")
         fu = self._req(FIREUP)                         # token CSRF de la sesión
