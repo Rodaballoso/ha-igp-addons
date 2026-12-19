@@ -302,6 +302,9 @@ class Bot:
                 self.s.update(json.load(f))
         except Exception:
             pass
+        for t in self.s.get("trackData", {}).values():
+            if t.get("v") != 2:
+                t["fetched"], t["v"] = 0, 2
         if self.s.get("bootV", 0) < 3:          # v1.1: rehacer el aprendizaje e historial de informes
             self.s["bootstrapped"] = False
             self.s["reports"] = [r for r in self.s["reports"] if "gapSec" in r]
@@ -882,6 +885,8 @@ class Bot:
             if m:
                 td["length"] = float(m.group(1))
             ids = list(dict.fromkeys(re.findall(r"d=result&id=(\d+)", str(c.get("history", "")))))
+            for i in [k for k, r in td["races"].items() if not r.get("drivers") or "laps_total" not in (r["drivers"] or [{}])[0]]:
+                td["races"].pop(i, None)          # formato antiguo o vacío → volver a descargar
             td["pending"] = [i for i in ids if i not in td["races"]]
             td["fetched"] = time.time()
         done = 0
