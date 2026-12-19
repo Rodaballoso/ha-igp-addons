@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iGP Manager · Bot</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--tx:#e7e9ee;--mut:#8b93a7;--acc:#f1c103;--ok:#3ccf7a;--warn:#ffb020;--bad:#ff5a5f;--blue:#4aa3ff;--r:12px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:16px;margin:0 8px 0 0;letter-spacing:.3px}h1 span{color:var(--acc)}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--mut);margin:0 0 10px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:99px;font-size:12px;border:1px solid var(--line);background:#1d212a;white-space:nowrap}
+.badge i{width:8px;height:8px;border-radius:50%;background:var(--mut)}.ok i{background:var(--ok)}.warn i{background:var(--warn)}.bad i{background:var(--bad)}
+.sp{flex:1}.num{font-variant-numeric:tabular-nums}
+main{padding:16px;display:grid;gap:14px;grid-template-columns:repeat(12,1fr);max-width:1400px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;grid-column:span 12;min-width:0}
+@media(min-width:900px){.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}}
+.big{font-size:26px;font-weight:700}@media(max-width:500px){.big{font-size:21px}}.mut{color:var(--mut)}.small{font-size:12px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:baseline}.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.bar{position:relative;height:12px;background:#232835;border-radius:99px;overflow:visible;margin:6px 0}
+.bar>b{display:block;height:100%;border-radius:99px;background:var(--ok)}
+.bar>u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--acc)}
+.mini .bar{height:6px;margin:3px 0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:500;font-size:12px}
+tr.best td{background:rgba(60,207,122,.08)}tr.mine td{background:rgba(241,193,3,.08)}
+.tyre{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:10px;font-weight:700;border:3px solid;margin-right:2px;background:#111}
+.t-SS{border-color:#c0392b}.t-S{border-color:#ff4d4d}.t-M{border-color:#ffd400}.t-H{border-color:#e8e8e8}.t-I{border-color:#2ecc71}.t-W{border-color:#3498db}
+.alert{padding:8px 10px;border-radius:8px;margin-bottom:6px;border-left:3px solid var(--blue);background:#1b2030}.alert.warn{border-color:var(--warn)}.alert.lock{border-color:var(--bad)}
+button{background:#232835;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer}button:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}button.danger{border-color:var(--bad);color:var(--bad)}
+.log{max-height:340px;overflow:auto}.log div{padding:5px 0;border-bottom:1px dashed var(--line)}.log .k{display:inline-block;min-width:64px;font-size:11px;color:var(--mut)}
+.k-train{color:var(--ok)!important}.k-sim{color:var(--blue)!important}.k-error,.k-lock{color:var(--bad)!important}.k-warn{color:var(--warn)!important}.k-report{color:var(--acc)!important}
+svg text{fill:var(--mut);font-size:10px}.pill{padding:2px 7px;border-radius:6px;background:#232835;font-size:12px}
+.err{background:#2a1416;border:1px solid var(--bad);color:#ffb3b5;padding:10px 14px;border-radius:var(--r);grid-column:span 12}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>iGP Manager · <span>Bot</span></h1>
+  <span id="bMode" class="badge"><i></i>—</span>
+  <span id="bTrain" class="badge"><i></i>—</span>
+  <span id="bGuard" class="badge"><i></i>—</span>
+  <span class="sp"></span>
+  <span class="badge num" id="bMoney">—</span>
+  <span class="badge num" id="bTokens">—</span>
+  <span class="small mut" id="upd">—</span>
+</header>
+<main id="app">
+  <div class="err" id="errs" hidden></div>
+
+  <section class="card c8" id="race"></section>
+  <section class="card c4" id="controls">
+    <h2>Control</h2>
+    <div class="row" style="gap:8px">
+      <button onclick="act('refresh')">↻ Actualizar</button>
+      <button class="pri" onclick="act('train')">Entrenar ahora</button>
+      <button id="btnPause" onclick="act(S.flags.paused?'resume':'pause')">Pausar</button>
+      <button id="btnSim" onclick="toggleSim()">Modo</button>
+      <button id="btnUnlock" class="danger" onclick="if(confirm('¿Desbloquear la guardia de tokens? Hazlo solo si has comprobado que no se gastaron tokens.'))act('unlock')" hidden>Desbloquear guardia</button>
+      <button onclick="if(confirm('Borrar lo aprendido y volver a analizar el historial?'))act('relearn')">Reaprender</button>
+    </div>
+    <div class="small mut" style="margin-top:10px" id="nextTrain"></div>
+    <div class="small mut" id="cfg"></div>
+  </section>
+
+  <section class="card c6" id="driver"></section>
+  <section class="card c6" id="chart"></section>
+  <section class="card c7" id="strategy"></section>
+  <section class="card c5" id="alerts"></section>
+  <section class="card c7" id="report"></section>
+  <section class="card c5" id="crew"></section>
+  <section class="card c4" id="car"></section>
+  <section class="card c4" id="contracts"></section>
+  <section class="card c4" id="hq"></section>
+  <section class="card" id="log"></section>
+</main>
+<script>
+let S=null;const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtT=ts=>ts?new Date(ts*1000).toLocaleString('es-ES',{weekday:'short',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
+const fmtH=ts=>ts?new Date(ts*1000).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'—';
+const money=n=>n==null?'—':(Math.abs(n)>=1e6?(n/1e6).toFixed(1)+' M':Math.abs(n)>=1e3?(n/1e3).toFixed(0)+' k':n)+' €';
+const cd=ts=>{if(!ts)return'—';let s=Math.round(ts-Date.now()/1000);if(s<=0)return'ya';const d=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600);s%=3600;const m=Math.floor(s/60);return(d?d+'d ':'')+(d||h?h+'h ':'')+m+'m'+(d?'':' '+(s%60)+'s')};
+const col=v=>v>=80?'var(--ok)':v>=50?'var(--warn)':'var(--bad)';
+const bar=(v,mark,c)=>`<div class="bar"><b style="width:${Math.max(0,Math.min(100,v||0))}%;background:${c||col(v)}"></b>${mark!=null?`<u style="left:${mark}%" title="Mínimo seguro ${mark}%"></u>`:''}</div>`;
+const tyre=c=>`<span class="tyre t-${esc(c)}">${esc(c)}</span>`;
+const G=k=>S?.groupNames?.[k]||k;
+const badge=(el,cls,t)=>{el.className='badge '+cls;el.innerHTML='<i></i>'+t};
+
+async function load(){try{const r=await fetch('api/state',{cache:'no-store'});S=await r.json();render()}catch(e){$('upd').textContent='Sin conexión con el bot'}}
+async function act(a){await fetch('api/'+a,{method:'POST'});setTimeout(load,a==='refresh'||a==='train'?4000:300)}
+function toggleSim(){if(S.flags.dryRun){if(confirm('¿Activar el modo REAL? El bot entrenará de verdad (la guardia de tokens sigue activa).'))act('sim-off')}else act('sim-on')}
+
+function render(){
+  const s=S.snapshot||{},f=S.flags;
+  badge($('bMode'),f.dryRun?'warn':'ok',f.dryRun?'Simulación':'Modo real');
+  badge($('bTrain'),f.paused?'warn':'ok',f.paused?'Auto-entreno en pausa':'Auto-entreno activo');
+  badge($('bGuard'),f.tokenLock?'bad':'ok',f.tokenLock?'Guardia: BLOQUEADO':'Guardia de tokens OK');
+  $('bMoney').textContent=money(s.balance);$('bTokens').textContent=(s.tokens??'—')+' tokens';
+  $('upd').textContent=s.updated?'Actualizado '+fmtH(s.updated):'Sin datos aún';
+  $('btnPause').textContent=f.paused?'Reanudar':'Pausar';$('btnSim').textContent=f.dryRun?'Pasar a modo real':'Volver a simulación';
+  $('btnUnlock').hidden=!f.tokenLock;
+  const errs=[...(S.errors||[])];if(!f.configured)errs.unshift('Falta usuario/contraseña en la configuración del complemento.');
+  $('errs').hidden=!errs.length;$('errs').innerHTML=errs.map(esc).join('<br>');
+  $('cfg').innerHTML=`Margen: ${Math.round(S.config.regen_safety*100)}% de la regeneración · 100% salud ${S.config.race_margin_min} min antes · colchón ${S.config.spare_ticks} h · rasgo: ${esc(G(S.config.focus_mode)==='auto'?'automático':G(S.config.focus_mode))}`;
+  renderRace(s);renderDriver(s);renderChart();renderStrategy();renderAlerts();renderReport();renderCrew(s);renderCar(s);renderContracts(s);renderHQ(s);renderLog();
+}
+function renderRace(s){const r=s.race||{};const d=(s.drivers||[])[0];
+  $('race').innerHTML=`<h2>Próxima carrera <span class="pill">GP ${esc(r.round||'')}</span></h2>
+  <div class="row"><div class="big">${esc(r.name||'—')}</div><div class="mut">${esc(r.weather||'')}</div></div>
+  <div class="grid2" style="margin-top:8px">
+   <div><div class="mut small">Salida</div><div class="big num" data-cd="${r.time}">${cd(r.time)}</div><div class="small mut">${fmtT(r.time)}</div></div>
+   <div><div class="mut small">Bloqueo de configuración</div><div class="big num" data-cd="${r.lock}">${cd(r.lock)}</div><div class="small mut">${fmtT(r.lock)} · Estrategia ${r.saved?'<span style="color:var(--ok)">guardada</span>':'<span style="color:var(--warn)">sin guardar</span>'}</div></div>
+  </div>
+  <div class="grid2 mini small" style="margin-top:10px">
+   <div>Desgaste neumáticos ${bar((r.tyreWear||0)*100,null,'var(--blue)')}</div><div>Consumo combustible ${bar((r.fuel||0)*100,null,'var(--blue)')}</div>
+  </div>
+  ${d&&d.plan?`<div style="margin-top:6px">Salud prevista del piloto en la salida: <b style="color:${d.plan.atRace>=100?'var(--ok)':'var(--bad)'}">${d.plan.atRace>=100?'100%':Math.floor(d.plan.atRace)+'%'}</b> <span class="mut small">(${d.plan.ticks} h de regeneración garantizadas)</span></div>`:''}`}
+function renderDriver(s){const ds=s.drivers||[];
+  $('driver').innerHTML=`<h2>Piloto</h2>`+ds.map(d=>{const p=d.plan||{},det=d.detail||{},gr=det.groups||{};
+   return `<div class="row"><div class="big">${esc(d.name)}</div><span class="pill">Entrena: ${esc(G(d.focus))}</span></div>
+   <div class="grid2" style="margin-top:6px">
+    <div>Salud <b class="num">${Math.floor(d.health)}%</b> <span class="small mut">mín. seguro ${p.minHealthNow??'—'}%</span>${bar(d.health,p.minHealthNow)}</div>
+    <div>Progreso <b class="num">${Math.floor(d.progress??0)}%</b>${bar(d.progress,null,'var(--acc)')}</div>
+   </div>
+   <div class="small">${p.n?`Próximo entreno: <b>${p.n}x</b> (−${p.n*d.cost}% salud) → ${p.atRaceIfTrain>=100?'sigue llegando al 100%':'⚠️'}`:'Próximo entreno: <b>ninguno</b> — no hay salud de sobra sin comprometer la carrera'}</div>
+   <div class="mini small" style="margin-top:10px">${Object.entries(gr).map(([g,v])=>`<div>${esc(G(g))} <span class="num">${v}%</span>${bar(v,null,g===d.focus?'var(--acc)':'#5b6478')}</div>`).join('')}
+   ${det.experience!=null?`<div class="mut">Experiencia ${det.experience}% (no entrenable, sube corriendo) · Talento ${det.talent}%</div>`:''}</div>`}).join('<hr style="border-color:var(--line)">')||'<span class="mut">Sin datos</span>'}
+function renderChart(){const h=(S.history||[]).filter(x=>x.dh&&x.dh.length);const W=560,H=170,P=26;
+  if(h.length<2){$('chart').innerHTML='<h2>Salud y progreso (7 días)</h2><span class="mut">Se irá rellenando con cada actualización.</span>';return}
+  const t0=h[0].ts,t1=h[h.length-1].ts,x=t=>P+(t-t0)/(t1-t0||1)*(W-P-6),y=v=>H-18-(v/100)*(H-30);
+  const line=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2" points="${h.filter(p=>p[k]!=null&&(Array.isArray(p[k])?p[k][0]!=null:true)).map(p=>x(p.ts)+','+y(Array.isArray(p[k])?p[k][0]:p[k])).join(' ')}"/>`;
+  const races=(S.reports||[]).map(r=>r.ts).filter(t=>t>=t0&&t<=t1);
+  $('chart').innerHTML=`<h2>Salud y progreso (7 días)<span class="small"><span style="color:var(--ok)">● salud piloto</span> <span style="color:var(--acc)">● progreso</span> <span style="color:var(--blue)">● boxes</span></span></h2>
+  <svg viewBox="0 0 ${W} ${H}" width="100%">${[0,50,100].map(v=>`<line x1="${P}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#262b36"/><text x="2" y="${y(v)+3}">${v}%</text>`).join('')}
+  ${races.map(t=>`<line x1="${x(t)}" x2="${x(t)}" y1="8" y2="${H-18}" stroke="#f1c10355" stroke-dasharray="3 3"/>`).join('')}
+  ${line('ch','var(--blue)')}${line('dp','var(--acc)')}${line('dh','var(--ok)')}
+  <text x="${P}" y="${H-3}">${fmtT(t0)}</text><text x="${W-110}" y="${H-3}">${fmtT(t1)}</text></svg>`}
+function renderStrategy(){const st=S.strategy;
+  if(!st){$('strategy').innerHTML='<h2>Estrategia</h2><span class="mut">Se calcula en las 24 h previas a la carrera.</span>';return}
+  const t=st.tuya||{};const m=st.model||{};
+  $('strategy').innerHTML=`<h2>Estrategia · ${esc(st.race)} <span class="pill">${st.practice?'con datos de práctica':'sin práctica: estimación'}</span></h2>
+  <table><tr><th>Plan</th><th>Paradas</th><th>Pérdida</th><th>Neumático al final</th></tr>
+  ${(st.plans||[]).map((p,i)=>`<tr class="${i?'':'best'}"><td>${p.stints.map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')}</td><td>${p.stops}</td><td class="num">+${p.gap.toFixed(1)} s</td><td class="num small">${p.stints.map(s=>s.end+'%').join(' / ')}</td></tr>`).join('')}
+  <tr class="mine"><td>${(t.stints||[]).map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')} <span class="small mut">(la tuya)</span></td><td>${(t.stints||[]).length-1}</td><td class="num">${t.vsBest!=null?'+'+t.vsBest.toFixed(1)+' s':'—'}</td><td class="num small">${(t.stints||[]).map(s=>`<span style="color:${s.end<10?'var(--bad)':'inherit'}">${s.end}%</span>`).join(' / ')}</td></tr></table>
+  ${(t.issues||[]).length?`<div class="alert warn" style="margin-top:8px">⚠️ ${t.issues.map(esc).join('<br>⚠️ ')}</div>`:'<div class="small" style="margin-top:8px;color:var(--ok)">Tu estrategia es válida.</div>'}
+  <div class="small mut" style="margin-top:8px">Combustible necesario ~${st.fuelNeeded} L (${st.fuelPerLap} L/vuelta) · cargado ${t.fuel??'—'} L · ritmo ${esc(t.push||'—')}<br>
+  Modelo — desgaste %/vuelta: ${Object.entries(m.wear||{}).map(([c,v])=>`${c} ${v} <span title="${esc(m.src?.[c])}">${m.src?.[c]?.startsWith('apr')?'✓':'·'}</span>`).join(' · ')} · pérdida en boxes ${m.pitLoss} s ${m.pitSrc?.startsWith('apr')?'✓':'·'} <span title="✓ aprendido de tus carreras · por defecto">ⓘ</span></div>`}
+function renderAlerts(){const a=S.alerts||[];$('alerts').innerHTML=`<h2>Avisos <span class="pill">${a.length}</span></h2>`+(a.map(x=>`<div class="alert ${esc(x.level)}">${esc(x.msg)}</div>`).join('')||'<span class="mut">Todo en orden.</span>')}
+function renderReport(){const rs=S.reports||[];if(!rs.length){$('report').innerHTML='<h2>Último informe</h2><span class="mut">Aparecerá tras la próxima carrera.</span>';return}
+  const r=rs[0];
+  $('report').innerHTML=`<h2>Último informe · ${esc(r.name)}</h2>
+  <div class="row"><div class="big">${r.pos}º <span class="mut small">de ${r.of}</span></div><span class="pill">${r.pts?'+'+r.pts+' pts':'0 pts'}</span>${r.quali?`<span class="pill">Clasif. ${r.quali}º</span>`:''}${r.champ?`<span class="pill">Campeonato ${r.champ.pos}º</span>`:''}</div>
+  <div class="kv small" style="margin-top:8px"><span class="mut">Ganador</span><span>${esc(r.winner)}${r.pos>1?' · tú a '+esc(String(r.gap).replace(/^\+\s*/,'')):''}</span>
+  <span class="mut">Vuelta rápida</span><span>${esc(r.best)} (${r.bestRank||'?'}º) · mejor ${esc(r.fastest?.time)} ${esc(r.fastest?.driver)}</span>
+  <span class="mut">Tus tramos</span><span>${(r.stints||[]).map(s=>`${tyre(s.c)}${s.n}v <span class="mut">${s.wear.toFixed(1)}%/v</span>`).join(' → ')}${r.pitLoss?` · boxes ~${r.pitLoss} s`:''}</span>
+  <span class="mut">Podio</span><span>${(r.podium||[]).map(p=>`${p.pos}º ${esc(p.driver)}: ${esc(p.plan)}`).join('<br>')}</span></div>
+  ${rs.length>1?`<table style="margin-top:10px"><tr><th>Carrera</th><th>Pos.</th><th>Clasif.</th><th>Pts</th><th>Paradas</th></tr>${rs.slice(0,10).map(x=>`<tr><td>${esc(x.name)}</td><td>${x.pos}º</td><td>${x.quali??'—'}</td><td>${x.pts}</td><td>${x.pits}</td></tr>`).join('')}</table>`:''}`}
+function renderCrew(s){const c=s.crew||[];$('crew').innerHTML=`<h2>Equipo de boxes</h2><table><tr><th>Puesto</th><th>Salud</th><th>Progreso</th><th>Entrena</th></tr>${c.map(x=>`<tr><td>${esc(x.name)}</td><td class="num" style="color:${col(x.health)}">${Math.floor(x.health)}%</td><td class="num">${Math.floor(x.progress??0)}%</td><td class="small">${x.focus?esc(G(x.focus)):'<span class="mut">al máximo</span>'}</td></tr>`).join('')}</table>`}
+function renderCar(s){const c=s.car||{};$('car').innerHTML=`<h2>Monoplaza</h2><div class="mini">Condición ${Math.round(c.condition??0)}%${bar(c.condition)}Motor ${Math.round(c.engine??0)}%${bar(c.engine)}</div><div class="kv small"><span class="mut">Piezas</span><span>${c.parts??'—'}</span><span class="mut">Motores</span><span>${c.engines??'—'}</span><span class="mut">Puntos de diseño</span><span style="color:${c.designPoints?'var(--warn)':'inherit'}">${c.designPoints??0}</span></div>`}
+function renderContracts(s){const c=s.contracts||{};$('contracts').innerHTML=`<h2>Contratos (carreras)</h2><div class="kv small">${Object.entries(c).map(([k,v])=>`<span class="mut">${esc(k)}</span><span class="num" style="color:${v<=2?'var(--bad)':v<=5?'var(--warn)':'inherit'}">${v}</span>`).join('')}</div>`}
+function renderHQ(s){const h=s.hq||[];$('hq').innerHTML=`<h2>Sede central</h2><div class="kv small">${h.map(b=>`<span class="mut">${esc(b.name)}</span><span>L${b.level}${b.upgradeEnds?` · mejora: <span data-cd="${b.upgradeEnds}">${cd(b.upgradeEnds)}</span>`:''}</span>`).join('')}</div>`}
+function renderLog(){const l=S.log||[];$('log').innerHTML=`<h2>Registro del bot</h2><div class="log small">${l.map(e=>`<div><span class="k">${fmtH(e.ts)}</span> <span class="k k-${esc(e.kind)}">${esc(e.kind)}</span> ${esc(e.msg)}</div>`).join('')||'<span class="mut">Sin actividad todavía.</span>'}</div>`;
+  $('nextTrain').innerHTML=S.nextTrain?`Próxima comprobación de entrenamiento: <b>${fmtH(S.nextTrain)}</b> (cada hora, justo tras la regeneración)`:''}
+setInterval(()=>document.querySelectorAll('[data-cd]').forEach(e=>{const t=+e.dataset.cd;if(t)e.textContent=cd(t)}),1000);
+load();setInterval(load,30000);
+</script>
+</body>
+</html>
