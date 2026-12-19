@@ -44,6 +44,7 @@ class IGP:
             pass
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.last_login_try = 0
+        self.bad_credentials = False
         self.requests = 0
 
     # ── bajo nivel ──
@@ -106,6 +107,8 @@ class IGP:
         r = self.fetch("p=training")
         if self.is_logged(r):
             return r
+        if self.bad_credentials and not force:
+            raise AuthError("iGP rechazó el usuario/contraseña. Corrígelos en la configuración y reinicia (no se reintenta para no bloquear tu cuenta)")
         if not force and time.time() - self.last_login_try < 600:
             raise AuthError("Sin sesión; siguiente intento de login en unos minutos (o pulsa «Iniciar sesión» en el panel)")
         self.last_login_try = time.time()
@@ -129,6 +132,8 @@ class IGP:
         if not self.is_logged(r):
             st = resp.get("status") if isinstance(resp, dict) else None
             err = (st.get("errorList") or st.get("fieldErrors")) if isinstance(st, dict) else None
+            if err and "match" in str(err).lower():
+                self.bad_credentials = True
             detail = re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", str(err))).strip() if err else " · ".join(steps)
             raise AuthError(f"Login fallido: {detail}")
         log.info("Login correcto")
