@@ -25,6 +25,18 @@ DRIVER_GROUPS = {"ability": ["sFast", "sSlow", "sDefending", "sAttacking"],
 GROUP_ES = {"ability": "Habilidad de conducción", "mental": "Mental", "physical": "Físico", "all": "Todo",
             "skill": "Habilidad", "fitness": "Forma", "coordination": "Coordinación", "composure": "Compostura"}
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}T[\d:.]+Z")
+ATTRS = ["acceleration", "braking", "cooling", "downforce", "fuel_economy", "handling", "reliability", "tyre_economy"]
+ATTR_ES = {"acceleration": "Aceleración", "braking": "Frenado", "cooling": "Refrigeración", "downforce": "Aerodinámica",
+           "fuel_economy": "Ahorro de combustible", "handling": "Conducción", "reliability": "Fiabilidad",
+           "tyre_economy": "Ahorro de neumáticos"}
+STAT_ES = {"Fast": "Curvas rápidas", "Slow": "Curvas lentas", "Defending": "Defensa", "Attacking": "Ataque",
+           "Composure": "Tranquilidad", "Focus": "Concentración", "Morale": "Moral", "Knowledge": "Conocimiento",
+           "Stamina": "Resistencia"}
+FIN_KEYS = ["Wages", "Sponsors", "Merchandise", "Other", "Prizes", "Cars", "HQ", "Technology", "Investment", "Reward", "Total"]
+FIN_ES = {"Wages": "Salarios", "Sponsors": "Patrocinio", "Merchandise": "Merchandising", "Other": "Otros", "Prizes": "Premios",
+          "Cars": "Monoplazas", "HQ": "Sede", "Technology": "Tecnología", "Investment": "Inversión", "Reward": "Recompensas",
+          "Total": "Total"}
+DEFAULT_DECLINE = 0.01   # caída relativa del desgaste por vuelta (el coche se aligera)
 
 
 # ════════════ utilidades ════════════
@@ -142,6 +154,74 @@ def parse_quali(html):
     return out
 
 
+def wear_decline(tyres):
+    """Caída relativa del desgaste por vuelta dentro de un tramo (regresión lineal simple)."""
+    w, prev = [], 100.0
+    for t in tyres:
+        w.append(prev - t)
+        prev = t
+    if len(w) < 4:
+        return None
+    n = len(w)
+    xs = list(range(n))
+    mx, my = sum(xs) / n, sum(w) / n
+    den = sum((x - mx) ** 2 for x in xs)
+    if not den or my <= 0:
+        return None
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, w)) / den
+    inter = my - slope * mx
+    return max(0.0, min(0.05, -slope / inter)) if inter > 0 else None
+
+
+def stint_wear(w1, a, n):
+    """Desgaste total de un tramo de n vueltas con desgaste inicial w1 y caída relativa a por vuelta."""
+    return w1 * n * (1 - a * (n - 1) / 2)
+
+
+def parse_car(cv):
+    """Diseño propio, máximo de la liga, investigación activa y puntos fuertes/débiles del Jefe de Diseño."""
+    h = cv.get("carAttributes") or ""
+    d = soup(h)
+    league = {}
+    ta = d.select_one("#leagueDesignData")
+    if ta:
+        try:
+            league = {k: v.get("max") for k, v in json.loads(ta.get_text()).items()}
+        except ValueError:
+            pass
+    design = {}
+    for k in ATTRS:
+        i = d.select_one(f'input[name="{k}"]')
+        if i and i.get("value") not in (None, ""):
+            design[k] = float(i.get("value"))
+    ri = d.select_one("#researchInline")
+    boxes = ri.select('input[type="checkbox"]') if ri else []
+    research = [ATTRS[i] for i, b in enumerate(boxes[:8]) if b.has_attr("checked")]
+    strong = weak = None
+    for k in ATTRS:
+        w = d.select_one(f"#wrap-{k}")
+        tip = (w.get("data-tip") if w else "") or ""
+        if not tip and w:
+            el = w.select_one("[data-tip]")
+            tip = el.get("data-tip") if el else ""
+        if "Fortaleza" in tip:
+            strong = k
+        if "Debilidad" in tip:
+            weak = k
+    best = {}
+    tips = re.findall(r'data-tip="\s*Mejor equipo ([^"]+)"', h)
+    for i, t in enumerate(tips[:8]):
+        best[ATTRS[i]] = txt(t)
+    rank = txt(d.select_one("#carAttributesRank")) if d.select_one("#carAttributesRank") else ""
+    attrs = []
+    for k in ATTRS:
+        mine, mx = design.get(k), league.get(k)
+        attrs.append({"key": k, "name": ATTR_ES[k], "mine": mine, "max": mx,
+                      "gap": (mx - mine) if mine is not None and mx is not None else None,
+                      "research": k in research, "best": best.get(k), "strong": k == strong, "weak": k == weak})
+    return {"attrs": attrs, "research": research, "rank": num(rank), "total": sum(v for v in design.values())}
+
+
 def parse_detail(html):
     stints, laps, pit_laps, cur = [], [], [], None
     for tr in soup(html).select("tbody tr"):
@@ -171,8 +251,9 @@ def parse_detail(html):
             continue
         n, last = len(s["laps"]), s["laps"][-1]["tyre"]
         pace = median([l["t"] for l in s["laps"] if l in clean])
+        tyres = [l["tyre"] for l in s["laps"] if l["tyre"] is not None]
         st.append({"c": s["c"], "n": n, "wear": (100 - last) / n, "endTyre": last, "pace": fin(pace),
-                   "delta": fin(pace - base)})
+                   "delta": fin(pace - base), "tyres": tyres, "decline": wear_decline(tyres)})
     return {"stints": st, "pitLoss": pit_loss, "base": fin(base)}
 
 
@@ -186,12 +267,16 @@ class Bot:
         self.igp = IGP(opts.get("username", ""), opts.get("password", ""), os.path.join(data_dir, "cookies.txt"))
         self.s = {"log": [], "reports": [], "learn": {}, "ratings": {}, "history": [], "tokenLock": False,
                   "paused": False, "dryRunOverride": None, "bootstrapped": False, "lastReported": None,
-                  "snapshot": {}, "strategy": None, "alerts": [], "errors": [], "nextTrain": None}
+                  "snapshot": {}, "strategy": None, "alerts": [], "errors": [], "nextTrain": None,
+                  "gains": [], "statHist": [], "util": {}, "finHist": [], "carHist": [], "predictions": {},
+                  "bootV": 0, "lastSnapTs": None}
         try:
             with open(self.path) as f:
                 self.s.update(json.load(f))
         except Exception:
             pass
+        if self.s.get("bootV", 0) < 2:          # v1.1: rehacer el aprendizaje e historial de informes
+            self.s["bootstrapped"] = False
 
     # ── persistencia y registro ──
     def save(self):
@@ -231,8 +316,15 @@ class Bot:
         stats = {k: num(txt(d.get(k))) for g in DRIVER_GROUPS.values() for k in g}
         scores = {g: mean([stats[k] for k in ks]) for g, ks in DRIVER_GROUPS.items() if g not in row["maxed"]}
         scores = {g: v for g, v in scores.items() if math.isfinite(v) and v < 100}
+        rg = re.search(r"\+\s*([\d.]+)\s*(?:%\s*)?por hora", txt(d.get("tipHealth")))
+        atro = {}
+        for k in (x for g in DRIVER_GROUPS.values() for x in g):
+            m = re.search(r"atrofia estimada\s*(-?[\d.]+)%", txt(d.get("tip" + k[1:])))
+            if m:
+                atro[k[1:]] = float(m.group(1))
         extra = {"stats": {k[1:]: v for k, v in stats.items()}, "groups": {g: round(v, 1) for g, v in scores.items()},
-                 "experience": num(txt(d.get("sExperience"))), "talent": num(txt(d.get("sTalent")))}
+                 "experience": num(txt(d.get("sExperience"))), "talent": num(txt(d.get("sTalent"))),
+                 "age": num(txt(d.get("sAge"))), "regen": float(rg.group(1)) if rg else None, "atrophy": atro}
         return (min(scores, key=scores.get) if scores else "all"), extra
 
     def crew_focus(self, row, crew):
@@ -297,11 +389,17 @@ class Bot:
             regen = float(m.group(1))
             rows = parse_rows(v.get(key))
             for i, r in enumerate(rows):
-                r["focus"] = self.driver_focus(r)[0] if gtype == "drivers" else self.crew_focus(r, crews[i] if i < len(crews) else None)
+                r["regen"] = regen
+                if gtype == "drivers":
+                    r["focus"], ex = self.driver_focus(r)
+                    if ex.get("regen"):
+                        r["regen"] = min(regen, ex["regen"])   # recuperación real del piloto (depende de la edad)
+                else:
+                    r["focus"] = self.crew_focus(r, crews[i] if i < len(crews) else None)
             rows = [r for r in rows if r["focus"]]
             if not rows:
                 continue
-            plans = [(r, self.plan_for(r, regen, race_ts)) for r in rows]
+            plans = [(r, self.plan_for(r, r["regen"], race_ts)) for r in rows]
             n = min(p["n"] for _, p in plans)
             for r, p in plans:
                 if p["atRace"] < 100:
@@ -351,13 +449,55 @@ class Bot:
             if not applied and not any(a["health"] < before.get(a["id"], 0) for a in after):
                 self.event("warn", f"iGP no aplicó el entrenamiento de {label.lower()} ({resp_info})")
                 continue
+            self.record_gains(gtype, rows, n, resp, after)
             self.event("train", f"Entrenado {label.lower()} {n}x ({desc}) → " +
                        " | ".join(f"{a['name']}: {int(a['health'])}% salud, {a['progress']}% progreso" for a in after))
+            regens = {r["id"]: r["regen"] for r in rows}
             for a in after:
-                p = self.plan_for(a, regen, race_ts)
+                p = self.plan_for(a, regens.get(a["id"], regen), race_ts)
                 if a["health"] < p["minHealthNow"]:
                     self.s["paused"] = True
                     self.event("lock", f"⚠️ {label} {a['name']}: {a['health']}% < mínimo seguro {p['minHealthNow']}%. Auto-entreno en pausa.")
+
+    def record_gains(self, gtype, rows, n, resp, after):
+        by = {r["id"]: r for r in rows}
+        aft = {a["id"]: a for a in after}
+        day = time.strftime("%Y-%m-%d")
+        trained = resp.get("trained") if isinstance(resp, dict) else None
+        for t in trained or []:
+            rid = re.sub(r"^(pc|d)", "", str(t.get("id", "")))
+            r = by.get(rid)
+            if not r:
+                continue
+            h_after = num(t.get("health"))
+            if h_after is None and rid in aft:
+                h_after = aft[rid]["health"]
+            spent = max(0.0, r["health"] - (h_after if h_after is not None else r["health"]))
+            gains = [{"title": g.get("title"), "change": round(float(g.get("change") or 0), 3)}
+                     for g in t.get("skillsGained") or [] if g.get("title")]
+            self.s["gains"].append({"ts": time.time(), "type": gtype, "id": rid, "name": r["name"], "focus": r["focus"],
+                                    "n": n, "spent": spent, "progressBefore": r.get("progress"),
+                                    "progressAfter": num(t.get("progress")), "gains": gains})
+            u = self.s["util"].setdefault(day, {"spent": 0.0, "wasted": 0.0, "crewSpent": 0.0})
+            u["crewSpent" if gtype == "pitcrew" else "spent"] += spent
+        self.s["gains"] = self.s["gains"][-3000:]
+
+    def forecast(self, row, regen, race_ts):
+        """Simula hora a hora la salud hasta la salida aplicando la misma regla de entreno del bot."""
+        pts, h, now = [], row["health"], time.time()
+        t = (now // 3600 + 1) * 3600
+        pts.append({"ts": now, "h": h, "min": self.plan_for({**row, "health": h}, regen, race_ts, now)["minHealthNow"]})
+        while t < race_ts and len(pts) < 200:
+            h = min(100.0, h + regen)
+            p = self.plan_for({**row, "health": h}, regen, race_ts, t + 90)
+            pts.append({"ts": t + 60, "h": round(h, 1), "min": p["minHealthNow"]})
+            if p["n"] and not self.s.get("paused"):
+                h -= p["n"] * row["cost"]
+                pts.append({"ts": t + 90, "h": round(h, 1), "min": p["minHealthNow"], "n": p["n"]})
+            t += 3600
+        end = min(100.0, h + regen * max(0, (race_ts - t + 3600) / 3600))
+        pts.append({"ts": race_ts, "h": round(end, 1), "min": 100})
+        return pts
 
     # ════════════ ESTADO + ALERTAS + ESTRATEGIA + INFORMES ════════════
     def refresh_cycle(self):
@@ -396,7 +536,9 @@ class Bot:
         drivers = parse_rows(v.get("table"))
         for d in drivers:
             d["focus"], d["detail"] = self.driver_focus(d)
-            d["plan"] = self.plan_for(d, regen_d, race_ts) if race_ts > now else None
+            d["regen"] = min(regen_d, d["detail"].get("regen") or regen_d)
+            d["plan"] = self.plan_for(d, d["regen"], race_ts) if race_ts > now else None
+            d["forecast"] = self.forecast(d, d["regen"], race_ts) if race_ts > now else []
             if d["plan"] and d["plan"]["atRace"] < 100:
                 alerts.append(("warn", f"Piloto {d['name']}: llegaría a la carrera con ~{int(d['plan']['atRace'])}% de salud"))
         crews = parse_crews(g("d=pitcrew").get("vars", {}).get("crews"))
@@ -406,6 +548,25 @@ class Bot:
             c["stats"] = crews[i] if i < len(crews) else {}
             c["plan"] = self.plan_for(c, regen_p, race_ts) if race_ts > now else None
         snap.update(drivers=drivers, crew=crew, regen={"drivers": regen_d, "pitcrew": regen_p})
+        # aprovechamiento: salud regenerada perdida por estar al 100 %
+        last = self.s.get("lastSnapTs")
+        dt_h = min(1.0, (now - last) / 3600) if last else 0
+        day = time.strftime("%Y-%m-%d")
+        u = self.s["util"].setdefault(day, {"spent": 0.0, "wasted": 0.0, "crewSpent": 0.0})
+        for d in drivers:
+            if d["health"] >= 100:
+                u["wasted"] += d["regen"] * dt_h
+        self.s["lastSnapTs"] = now
+        self.s["util"] = {k: self.s["util"][k] for k in sorted(self.s["util"])[-60:]}
+        # habilidades (cada 2 h)
+        sh = self.s["statHist"]
+        if not sh or now - sh[-1]["ts"] > 7200:
+            sh.append({"ts": now,
+                       "drivers": {d["id"]: {"name": d["name"], "stats": d["detail"].get("stats", {}),
+                                             "experience": d["detail"].get("experience")} for d in drivers},
+                       "crew": {c["id"]: {"name": c["name"], **{k: num(c["stats"].get(k)) for k in
+                                ("skill", "fitness", "coordination", "composure", "morale")}} for c in crew}})
+            self.s["statHist"] = [x for x in sh if now - x["ts"] < 120 * 86400]
 
         # carrera
         rv = race.get("vars", {})
@@ -441,12 +602,39 @@ class Bot:
                        "parts": int(num(txt(cv.get("totalParts"))) or 0), "engines": int(num(txt(cv.get("totalEngines"))) or 0),
                        "designPoints": int(dp.group(1)) if dp else 0, "restockRaces": int(num(cv.get("restockRaces")) or 0)}
         c = snap["car"]
+        try:
+            car = parse_car(cv)
+            rnd = re.match(r"(\d+)/(\d+)", snap["race"]["round"] or "")
+            left = int(rnd.group(2)) - int(rnd.group(1)) + 1 if rnd else None
+            gaps = [a for a in car["attrs"] if a["gap"] is not None and a["gap"] > 0]
+            rec_research = max(gaps, key=lambda a: a["gap"])["key"] if gaps else None
+            dp_targets = sorted([a for a in gaps if not a["research"]], key=lambda a: -a["gap"])[:3]
+            car["advice"] = {"racesLeft": left, "researchBest": rec_research,
+                             "researchOk": rec_research in car["research"] if rec_research else True,
+                             "dpTargets": [a["key"] for a in dp_targets]}
+            c["design"] = car
+            if c["designPoints"] and left is not None and left <= 2:
+                alerts.append(("warn", f"Quedan {left} carrera(s): gasta los {c['designPoints']} puntos de diseño antes de la última o se perderán"))
+            if rec_research and rec_research not in car["research"]:
+                alerts.append(("info", f"Investigación: la mayor diferencia con el líder está en {ATTR_ES[rec_research]} "
+                                       f"(−{max(gaps, key=lambda a: a['gap'])['gap']:.0f}); ahora investigas "
+                                       f"{', '.join(ATTR_ES[k] for k in car['research']) or 'nada'}"))
+            ch = self.s["carHist"]
+            rid = str(rv.get("raceId") or "")
+            if not ch or ch[-1].get("raceId") != rid:
+                ch.append({"ts": now, "raceId": rid, "mine": {a["key"]: a["mine"] for a in car["attrs"]},
+                           "max": {a["key"]: a["max"] for a in car["attrs"]}, "rank": car["rank"]})
+                self.s["carHist"] = ch[-60:]
+        except Exception:
+            log.exception("diseño")
         if c["condition"] is not None and c["condition"] < 85:
             alerts.append(("warn", f"Condición del monoplaza {c['condition']:.0f}% → reparar"))
         if c["engine"] is not None and c["engine"] < 50:
             alerts.append(("warn", f"Motor al {c['engine']:.0f}% → reemplazar"))
         if c["designPoints"]:
-            alerts.append(("info", f"{c['designPoints']} puntos de diseño sin gastar"))
+            tg = (c.get("design") or {}).get("advice", {}).get("dpTargets") or []
+            alerts.append(("info", f"{c['designPoints']} puntos de diseño sin gastar" +
+                           (f" → recomendado: {', '.join(ATTR_ES[k] for k in tg)}" if tg else "")))
         if c["parts"] < 40 or c["engines"] < 5:
             alerts.append(("warn", f"Stock bajo: {c['parts']} piezas, {c['engines']} motores"))
 
@@ -467,6 +655,12 @@ class Bot:
         # finanzas
         fv = finn.get("vars", {})
         snap["finance"] = {k: num(str(fv.get(k, "")).replace(",", "")) for k in ("sTotal", "sWages", "sSponsors", "sPrizes", "sCars", "sHQ")}
+        snap["finance"]["lastRace"] = {k: num(str(fv.get("d" + k, "")).replace(",", "")) for k in FIN_KEYS}
+        snap["finance"]["season"] = {k: num(str(fv.get("s" + k, "")).replace(",", "")) for k in FIN_KEYS}
+        fh = self.s["finHist"]
+        if not fh or now - fh[-1]["ts"] > 3 * 3600:
+            fh.append({"ts": now, "balance": snap["balance"], "tokens": snap["tokens"]})
+            self.s["finHist"] = fh[-500:]
 
         # sede
         hqs = []
@@ -491,7 +685,8 @@ class Bot:
         self.s["snapshot"] = snap
         hist = self.s["history"]
         hist.append({"ts": now, "dh": [d["health"] for d in drivers], "dp": [d["progress"] for d in drivers],
-                     "ch": mean([c["health"] for c in crew]) if crew else None})
+                     "ch": mean([c["health"] for c in crew]) if crew else None, "chs": [c["health"] for c in crew],
+                     "cps": [c["progress"] for c in crew]})
         self.s["history"] = [x for x in hist if now - x["ts"] < 7 * 86400][-700:]
 
     # ── aprendizaje ──
@@ -523,8 +718,9 @@ class Bot:
         src = [a["myDetail"]] + [t["detail"] for t in a.get("top", []) if t.get("detail")]
         self.s["learn"][str(a["raceId"])] = {
             "tw": tw, "ts": time.time(),
-            "stints": [{"c": s["c"], "wear": s["wear"], "delta": s["delta"]} for d in src for s in d["stints"]
-                       if s["c"] in DRY and s["n"] >= 3 and s["wear"] > 0],
+            "stints": [{"c": s["c"], "wear": s["wear"], "delta": s["delta"], "n": s["n"], "decline": s.get("decline"),
+                        "tyres": s.get("tyres") if d is a["myDetail"] else None}
+                       for d in src for s in d["stints"] if s["c"] in DRY and s["n"] >= 3 and s["wear"] > 0],
             "pitLoss": [x for d in src for x in d["pitLoss"]]}
         keep = sorted(self.s["learn"], key=lambda k: -self.s["learn"][k]["ts"])[:60]
         self.s["learn"] = {k: self.s["learn"][k] for k in keep}
@@ -533,14 +729,21 @@ class Bot:
         L = list(self.s["learn"].values())
         wear, delta, src = {}, {}, {}
         dM = [s["delta"] for r in L for s in r["stints"] if s["c"] == "M" and s["delta"] is not None]
+        decline, w1 = {}, {}
         for c in DRY:
             w = [s["wear"] / self.wf(r["tw"]) for r in L for s in r["stints"] if s["c"] == c]
+            dc = [s["decline"] for r in L for s in r["stints"] if s["c"] == c and s.get("decline") is not None]
+            nn = [s.get("n") for r in L for s in r["stints"] if s["c"] == c and s.get("n")]
+            decline[c] = median(dc) if len(dc) >= 2 else DEFAULT_DECLINE
+            nref = median(nn) if nn else 10
             d = [s["delta"] for r in L for s in r["stints"] if s["c"] == c and s["delta"] is not None]
             wear[c] = (median(w) if len(w) >= 2 else DEFAULTS["wear"][c]) * self.wf(tw)
             delta[c] = median(d) - median(dM) if len(d) >= 2 and len(dM) >= 2 else DEFAULTS["delta"][c]
             src[c] = f"aprendido ({len(w)})" if len(w) >= 2 else "por defecto"
+            # w = desgaste medio medido en tramos de ~nref vueltas → desgaste de la 1.ª vuelta
+            w1[c] = wear[c] / max(0.5, 1 - decline[c] * (nref - 1) / 2)
         pl = [x for r in L for x in r["pitLoss"]]
-        return {"wear": wear, "delta": delta, "src": src, "pitLoss": median(pl) if len(pl) >= 2 else DEFAULTS["pitLoss"],
+        return {"wear": wear, "w1": w1, "decline": decline, "delta": delta, "src": src, "pitLoss": median(pl) if len(pl) >= 2 else DEFAULTS["pitLoss"],
                 "pitSrc": f"aprendido ({len(pl)})" if len(pl) >= 2 else "por defecto"}
 
     def bootstrap(self):
@@ -549,19 +752,41 @@ class Bot:
         if lg:
             league = json.dumps(self.igp.fetch(f"p=league&id={lg.group(1)}"))
             ids = list(dict.fromkeys(re.findall(r"d=result&id=(\d+)", league)))[-self.o["history_races"]:] if self.o["history_races"] else []
+            known = {r["raceId"] for r in self.s["reports"]}
+            n_rep = 0
             for i in ids:
                 try:
-                    self.learn_from(self.analyse_race(i))
+                    a = self.analyse_race(i)
+                    self.learn_from(a)
+                    if a and a.get("me") and i not in known:
+                        self.s["reports"].append(self.make_report(a))
+                        n_rep += 1
                 except Exception as e:
                     log.warning("bootstrap %s: %s", i, e)
-            self.event("info", f"Aprendizaje inicial con {len(ids)} carreras")
+            self.s["reports"].sort(key=lambda r: -int(r["raceId"]))
+            self.s["reports"] = self.s["reports"][:40]
+            if ids and not self.s["lastReported"]:
+                self.s["lastReported"] = ids[-1]
+            self.event("info", f"Aprendizaje inicial con {len(ids)} carreras ({n_rep} informes históricos)")
         self.s["bootstrapped"] = True
+        self.s["bootV"] = 2
 
     # ── 6 · calculadora de paradas ──
     def plan_strategies(self, laps, m, need_two, practice):
         def max_laps(c):
             pl = num((practice or {}).get(c))
-            return int(pl) if pl and pl > 0 else int((100 - self.o["min_tyre_end"]) // m["wear"][c])
+            if pl and pl > 0:
+                return int(pl)
+            n = 0
+            while n < 120 and 100 - stint_wear(m["w1"][c], m["decline"][c], n + 1) >= self.o["min_tyre_end"]:
+                n += 1
+            return n
+
+        def end_of(c, n):
+            pl = num((practice or {}).get(c))
+            if pl and pl > 0:
+                return round(100 - n * 100 / pl)
+            return round(100 - stint_wear(m["w1"][c], m["decline"][c], n))
         res = []
         for stops in range(1, self.o["max_stops"] + 1):
             for combo in combinations_with_replacement(DRY, stops + 1):
@@ -579,7 +804,7 @@ class Bot:
                     continue
                 t = sum(s["n"] * m["delta"][s["c"]] for s in st) + stops * m["pitLoss"]
                 st.sort(key=lambda s: -m["delta"][s["c"]])
-                res.append({"stops": stops, "stints": [{"c": s["c"], "n": s["n"], "end": round(100 - s["n"] * m["wear"][s["c"]])} for s in st], "time": t})
+                res.append({"stops": stops, "stints": [{"c": s["c"], "n": s["n"], "end": end_of(s["c"], s["n"])} for s in st], "time": t})
         res.sort(key=lambda r: r["time"])
         best = res[0]["time"] if res else 0
         for r in res:
@@ -612,8 +837,12 @@ class Bot:
         fuel1 = num((re.search(r'name="fuel1"[^>]*value="(\d+)"', fl) or [None, None])[1])
         mine = [{"c": v.get(f"d1s{i}Tyre"), "n": lap_list[i - 1] if i - 1 < len(lap_list) else 0} for i in range(1, pits + 2)]
         for s in mine:
-            w = (100 / num(practice[s["c"]])) if practice and num(practice.get(s["c"])) else m["wear"].get(s["c"], 6)
-            s["end"] = max(0, round(100 - s["n"] * w))
+            if practice and num(practice.get(s["c"])):
+                s["end"] = max(0, round(100 - s["n"] * 100 / num(practice[s["c"]])))
+            elif s["c"] in m["w1"]:
+                s["end"] = max(0, round(100 - stint_wear(m["w1"][s["c"]], m["decline"][s["c"]], s["n"])))
+            else:
+                s["end"] = max(0, round(100 - s["n"] * 6))
         mine_t = sum(s["n"] * m["delta"].get(s["c"], 0) for s in mine) + pits * m["pitLoss"]
         fpl = num(v.get("d1FuelPrediction")) or 0
         issues = []
@@ -625,8 +854,12 @@ class Bot:
         if str(rules.get("two_tyres")) == "1" and len({s["c"] for s in mine}) < 2:
             issues.append("debes usar 2 compuestos")
         push = re.search(r'<option value="\d+" selected>([^<]+)', str(v.get("d1PushLevel", "")))
+        if v.get("raceId"):   # guardar predicción para comparar con lo real tras la carrera
+            self.s["predictions"][str(v["raceId"])] = {"ts": time.time(), "stints": [dict(x) for x in mine],
+                                                      "best": plans[0]["label"] if plans else None}
+            self.s["predictions"] = {k: self.s["predictions"][k] for k in sorted(self.s["predictions"])[-20:]}
         return {"race": txt(v.get("raceName")), "laps": laps, "tyreWear": tw, "practice": bool(practice), "rules": rules,
-                "model": {"wear": {c: round(m["wear"][c], 2) for c in DRY}, "delta": {c: round(m["delta"][c], 2) for c in DRY},
+                "model": {"wear": {c: round(m["wear"][c], 2) for c in DRY}, "decline": {c: round(m["decline"][c], 4) for c in DRY}, "delta": {c: round(m["delta"][c], 2) for c in DRY},
                           "pitLoss": round(m["pitLoss"], 1), "src": m["src"], "pitSrc": m["pitSrc"]},
                 "plans": plans, "fuelNeeded": round(laps * fpl, 1), "fuelPerLap": fpl,
                 "tuya": {"stints": mine, "label": "→".join(f"{s['c']}{s['n']}" for s in mine), "fuel": fuel1,
@@ -635,6 +868,24 @@ class Bot:
                          "issues": list(dict.fromkeys(issues))}}
 
     # ── 7 · informe post-carrera ──
+    def make_report(self, a, champ=None):
+        me, rows, d = a["me"], a["rows"], a.get("myDetail") or {}
+        ranked = sorted([r for r in rows if math.isfinite(r["best"])], key=lambda r: r["best"])
+        gap = re.match(r"^\+\s*([\d:.]+)$", me["time"] or "")
+        gap_s = secs(gap.group(1)) if gap else (0.0 if me["pos"] == 1 else None)
+        best_gap = ((me["best"] - ranked[0]["best"]) / ranked[0]["best"] * 100) if ranked and math.isfinite(me["best"]) else None
+        pred = self.s["predictions"].get(str(a["raceId"]))
+        return {"raceId": str(a["raceId"]), "ts": time.time(), "name": a["name"], "pos": me["pos"], "of": len(rows),
+                "pts": me["pts"], "quali": a["qMe"]["pos"] if a["qMe"] else None, "gap": me["time"], "gapSec": fin(gap_s),
+                "winner": rows[0]["driver"] if rows else None, "best": me["bestTxt"],
+                "bestRank": ranked.index(me) + 1 if me in ranked else None, "bestGapPct": fin(best_gap),
+                "fastest": {"driver": ranked[0]["driver"], "time": ranked[0]["bestTxt"]} if ranked else None,
+                "pits": me["pits"], "stints": [{k: v for k, v in s.items() if k != "tyres"} for s in d.get("stints", [])],
+                "pitLoss": round(mean(d.get("pitLoss", [])), 1) if d.get("pitLoss") else None, "champ": champ,
+                "pred": pred["stints"] if pred else None,
+                "podium": [{"pos": t["pos"], "driver": t["driver"], "team": t["team"], "pits": t["pits"],
+                            "plan": "→".join(f"{s['c']}{s['n']}" for s in t["detail"]["stints"])} for t in a.get("top", [])]}
+
     def report_check(self):
         home = json.dumps(self.igp.fetch("p=home"))
         m = re.search(r"d=result&id=(\d+)", home)
@@ -644,8 +895,7 @@ class Bot:
         if not a or not a["me"]:
             return
         self.learn_from(a)
-        me, rows, d = a["me"], a["rows"], a.get("myDetail") or {}
-        ranked = sorted([r for r in rows if math.isfinite(r["best"])], key=lambda r: r["best"])
+        me, rows = a["me"], a["rows"]
         champ = None
         lg = re.search(r"p=league&id=(\d+)", home)
         if lg:
@@ -653,14 +903,8 @@ class Bot:
             row = soup(st).select_one("tr.myTeam")
             if row:
                 champ = {"pos": int(num(txt(row)) or 0), "pts": num(re.findall(r"\d+", txt(row))[-1]) if re.findall(r"\d+", txt(row)) else None}
-        rep = {"raceId": a["raceId"], "ts": time.time(), "name": a["name"], "pos": me["pos"], "of": len(rows), "pts": me["pts"],
-               "quali": a["qMe"]["pos"] if a["qMe"] else None, "gap": me["time"], "winner": rows[0]["driver"] if rows else None,
-               "best": me["bestTxt"], "bestRank": ranked.index(me) + 1 if me in ranked else None,
-               "fastest": {"driver": ranked[0]["driver"], "time": ranked[0]["bestTxt"]} if ranked else None,
-               "pits": me["pits"], "stints": d.get("stints", []), "pitLoss": round(mean(d.get("pitLoss", [])), 1) if d.get("pitLoss") else None,
-               "champ": champ,
-               "podium": [{"pos": t["pos"], "driver": t["driver"], "team": t["team"], "pits": t["pits"],
-                           "plan": "→".join(f"{s['c']}{s['n']}" for s in t["detail"]["stints"])} for t in a["top"]]}
+        rep = self.make_report(a, champ)
+        self.s["reports"] = [r for r in self.s["reports"] if r["raceId"] != rep["raceId"]]
         self.s["reports"].insert(0, rep)
         self.s["reports"] = self.s["reports"][:40]
         self.s["lastReported"] = a["raceId"]
@@ -675,4 +919,18 @@ class Bot:
                           "configured": bool(self.o.get("username") and self.o.get("password"))},
                 "config": {k: self.o[k] for k in ("train_drivers", "train_pitcrew", "focus_mode", "regen_safety",
                                                   "race_margin_min", "spare_ticks", "min_tyre_end", "strategy_from_h")},
-                "groupNames": GROUP_ES, "now": time.time()}
+                "groupNames": GROUP_ES, "attrNames": ATTR_ES, "statNames": STAT_ES, "finNames": FIN_ES,
+                "gains": s["gains"][-600:], "statHist": s["statHist"][-400:], "util": s["util"],
+                "finHist": s["finHist"], "carHist": s["carHist"], "tyreCurves": self.tyre_curves(),
+                "now": time.time()}
+
+    def tyre_curves(self):
+        """Neumático restante medio por vuelta del tramo, por compuesto (tus carreras)."""
+        acc = {}
+        for r in self.s["learn"].values():
+            for st in r["stints"]:
+                if st.get("tyres") and st["c"] in DRY:
+                    for i, t in enumerate(st["tyres"]):
+                        acc.setdefault(st["c"], {}).setdefault(i, []).append(t)
+        return {c: {"n": max(len(v) for v in d.values()), "pts": [round(mean(d[i]), 1) for i in sorted(d) if len(d[i]) >= 1][:40]}
+                for c, d in acc.items()}

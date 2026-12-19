@@ -34,6 +34,16 @@ button.pri{background:var(--acc);color:#111;border-color:var(--acc);font-weight:
 svg text{fill:var(--mut);font-size:10px}.pill{padding:2px 7px;border-radius:6px;background:#232835;font-size:12px}
 .err{background:#2a1416;border:1px solid var(--bad);color:#ffb3b5;padding:10px 14px;border-radius:var(--r);grid-column:span 12}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vtip{position:fixed;z-index:99;display:none;background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;pointer-events:none;max-width:280px}
+.vtip i,.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mut);margin:2px 0 6px}
+.chart{display:block;overflow:visible}.hero{font-size:34px;font-weight:700;margin-right:12px}
+.sm{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}.smc{background:#1b1f28;border-radius:10px;padding:8px 10px}
+.hb{display:grid;gap:7px}.hbr{display:grid;grid-template-columns:minmax(110px,34%) 1fr minmax(64px,max-content);gap:8px;align-items:center;font-size:12.5px}
+.hbt{position:relative;height:12px;background:#232835;border-radius:99px}.hbt b{display:block;height:100%;border-radius:99px}.hbt u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--acc)}
+.hbv{text-align:right;color:var(--mut)}
+nav.tabs{display:flex;gap:6px;padding:10px 16px 0;max-width:1400px;margin:auto;overflow-x:auto}nav.tabs button.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+[data-tab]{display:none}[data-tab].show{display:block}
 </style>
 </head>
 <body>
@@ -47,11 +57,12 @@ svg text{fill:var(--mut);font-size:10px}.pill{padding:2px 7px;border-radius:6px;
   <span class="badge num" id="bTokens">—</span>
   <span class="small mut" id="upd">—</span>
 </header>
+<nav class="tabs" id="tabs"><button data-t="resumen" class="on">Resumen</button><button data-t="entreno">Entrenamiento</button><button data-t="carreras">Carreras</button><button data-t="equipo">Monoplaza y finanzas</button><button data-t="registro">Registro</button></nav>
 <main id="app">
   <div class="err" id="errs" hidden></div>
 
-  <section class="card c8" id="race"></section>
-  <section class="card c4" id="controls">
+  <section class="card c8" id="race" data-tab="resumen"></section>
+  <section class="card c4" id="controls" data-tab="resumen">
     <h2>Control</h2>
     <div class="row" style="gap:8px">
       <button onclick="act('refresh')">↻ Actualizar</button>
@@ -66,19 +77,169 @@ svg text{fill:var(--mut);font-size:10px}.pill{padding:2px 7px;border-radius:6px;
     <div class="small mut" id="cfg"></div>
   </section>
 
-  <section class="card c6" id="driver"></section>
-  <section class="card c6" id="chart"></section>
-  <section class="card c7" id="strategy"></section>
-  <section class="card c5" id="alerts"></section>
-  <section class="card c7" id="report"></section>
-  <section class="card c5" id="crew"></section>
-  <section class="card c4" id="car"></section>
-  <section class="card c4" id="contracts"></section>
-  <section class="card c4" id="hq"></section>
-  <section class="card" id="log"></section>
+  <section class="card c6" id="driver" data-tab="resumen"></section>
+  <section class="card c6" id="gHealth" data-tab="resumen"></section>
+  <section class="card c7" id="strategy" data-tab="carreras"></section>
+  <section class="card c5" id="alerts" data-tab="resumen"></section>
+  <section class="card c7" id="report" data-tab="carreras"></section>
+  <section class="card c5" id="crew" data-tab="entreno" style="order:-1"></section>
+  <section class="card c4" id="car" data-tab="equipo"></section>
+  <section class="card c4" id="contracts" data-tab="equipo"></section>
+  <section class="card c4" id="hq" data-tab="equipo"></section>
+  <section class="card c7" id="gUtil" data-tab="entreno" style="order:-2"></section>
+  <section class="card" id="gSkills" data-tab="entreno"></section>
+  <section class="card c6" id="gEff" data-tab="entreno"></section>
+  <section class="card c6" id="gCrew" data-tab="entreno"></section>
+  <section class="card" id="gResults" data-tab="carreras"></section>
+  <section class="card c7" id="gTyres" data-tab="carreras"></section>
+  <section class="card c8" id="gDesign" data-tab="equipo"></section>
+  <section class="card" id="gFin" data-tab="equipo"></section>
+  <section class="card" id="log" data-tab="registro"></section>
 </main>
 <script>
-let S=null;const $=id=>document.getElementById(id);
+let S=null;
+// ════════════ GRÁFICAS v1.1 ════════════
+const C1='#338ced',C2='#e76624',C3='#00a888',C4='#d28e05',CG='#5b6478';
+const tip=(()=>{let t;return{show(x,y,html){if(!t){t=document.createElement('div');t.className='vtip';document.body.appendChild(t)}t.innerHTML=html;t.style.display='block';const w=t.offsetWidth;t.style.left=Math.min(innerWidth-w-8,x+14)+'px';t.style.top=(y+14)+'px'},hide(){if(t)t.style.display='none'}}})();
+const fmtD=ts=>new Date(ts*1000).toLocaleDateString('es-ES',{day:'2-digit',month:'short'});
+const fmtDT=ts=>new Date(ts*1000).toLocaleString('es-ES',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+const nf=(v,d=1)=>v==null||!isFinite(v)?'—':(+v).toLocaleString('es-ES',{maximumFractionDigits:d});
+const empty=(m)=>`<div class="mut small" style="padding:18px 0">${m}</div>`;
+
+/* Línea genérica: series [{name,color,pts:[[x,y]],dash,step}], opciones */
+function lineChart(o){
+  const W=o.w||560,H=o.h||190,L=o.left||34,R=12,T=10,B=22;
+  const all=o.series.flatMap(s=>s.pts).filter(p=>p[1]!=null&&isFinite(p[1]));
+  if(all.length<2)return empty(o.empty||'Aún no hay datos suficientes; se irá rellenando.');
+  const xs=all.map(p=>p[0]);let x0=o.xMin??Math.min(...xs),x1=o.xMax??Math.max(...xs);if(x1===x0)x1=x0+1;
+  let y0=o.yMin??Math.min(...all.map(p=>p[1])),y1=o.yMax??Math.max(...all.map(p=>p[1]));if(y1===y0){y1+=1;y0-=1}
+  const X=v=>L+(v-x0)/(x1-x0)*(W-L-R), Y=v=>o.invert?T+(v-y0)/(y1-y0)*(H-T-B):H-B-(v-y0)/(y1-y0)*(H-T-B);
+  const ticks=o.yTicks||[y0,(y0+y1)/2,y1];
+  const id='lc'+Math.random().toString(36).slice(2);
+  let g=ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#262b36"/><text x="${L-4}" y="${Y(v)+3}" text-anchor="end">${(o.yFmt||nf)(v)}</text>`).join('');
+  (o.bands||[]).forEach(b=>{g+=`<polygon fill="${b.color}" opacity="${b.op||.12}" points="${b.pts.map(p=>X(p[0])+','+Y(p[1])).join(' ')} ${X(b.pts[b.pts.length-1][0])},${Y(b.base)} ${X(b.pts[0][0])},${Y(b.base)}"/>`});
+  (o.vlines||[]).forEach(v=>{if(v.x>=x0&&v.x<=x1)g+=`<line x1="${X(v.x)}" x2="${X(v.x)}" y1="${T}" y2="${H-B}" stroke="${v.color||'#8b93a7'}" stroke-dasharray="3 3"/><text x="${X(v.x)+3}" y="${T+9}" style="fill:${v.color||'#8b93a7'}">${esc(v.label||'')}</text>`});
+  o.series.forEach(s=>{const p=s.pts.filter(q=>q[1]!=null&&isFinite(q[1]));if(!p.length)return;
+    const d=s.step?p.map((q,i)=>(i?`H${X(q[0])}V${Y(q[1])}`:`M${X(q[0])},${Y(q[1])}`)).join(''):p.map((q,i)=>(i?'L':'M')+X(q[0])+','+Y(q[1])).join('');
+    g+=`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash?`stroke-dasharray="${s.dash}"`:''} stroke-linejoin="round"/>`;
+    if(s.dots)p.forEach(q=>g+=`<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="2"/>`);
+    if(o.direct&&s.label!==false&&o.series.length>1){const q=p[p.length-1];g+=`<text x="${Math.min(W-R-2,X(q[0])+4)}" y="${Y(q[1])-5}" text-anchor="end" style="fill:var(--tx)">${esc(s.name)}</text>`}});
+  (o.markers||[]).forEach(m=>{if(m.x>=x0&&m.x<=x1)g+=`<circle cx="${X(m.x)}" cy="${Y(m.y)}" r="4.5" fill="${m.color||C2}" stroke="var(--card)" stroke-width="2"><title>${esc(m.title||'')}</title></circle>`});
+  const xl=o.xLabels||[[x0,(o.xFmt||fmtD)(x0)],[x1,(o.xFmt||fmtD)(x1)]];
+  g+=xl.map(([v,t],i)=>`<text x="${X(v)}" y="${H-6}" text-anchor="${i===0&&xl.length>1?'start':i===xl.length-1?'end':'middle'}">${esc(t)}</text>`).join('');
+  setTimeout(()=>{const svg=document.getElementById(id);if(!svg)return;const cross=svg.querySelector('.cross');
+    svg.onmousemove=e=>{const r=svg.getBoundingClientRect(),vx=x0+((e.clientX-r.left)/r.width*W-L)/(W-L-R)*(x1-x0);
+      cross.setAttribute('x1',X(vx));cross.setAttribute('x2',X(vx));cross.style.display='';
+      const rows=o.series.map(s=>{let best=null;s.pts.forEach(p=>{if(p[1]!=null&&(!best||Math.abs(p[0]-vx)<Math.abs(best[0]-vx)))best=p});return best?{s,p:best}:null}).filter(Boolean);
+      if(!rows.length)return;tip.show(e.clientX,e.clientY,`<b>${esc((o.tipX||o.xFmt||fmtDT)(rows[0].p[0]))}</b>`+rows.map(r=>`<div><i style="background:${r.s.color}"></i>${esc(r.s.name)}: <b>${(o.yFmt||nf)(r.p[1])}</b>${r.p[2]?` <span class="mut">${esc(r.p[2])}</span>`:''}</div>`).join(''))};
+    svg.onmouseleave=()=>{cross.style.display='none';tip.hide()}},0);
+  const leg=o.series.length>1?`<div class="legend">${o.series.map(s=>`<span><i style="background:${s.color}${s.dash?';opacity:.6':''}"></i>${esc(s.name)}</span>`).join('')}${(o.legendExtra||'')}</div>`:(o.legendExtra?`<div class="legend">${o.legendExtra}</div>`:'');
+  return leg+`<svg id="${id}" viewBox="0 0 ${W} ${H}" width="100%" class="chart">${g}<line class="cross" y1="${T}" y2="${H-B}" stroke="#8b93a7" style="display:none"/></svg>`;
+}
+/* Barras horizontales: items [{label,value,color,max,note,tick}] */
+function hbars(items,o={}){
+  if(!items.length)return empty(o.empty||'Sin datos.');
+  const mx=o.max??Math.max(...items.map(i=>Math.max(i.value||0,i.tick||0)),1);
+  return `<div class="hb">`+items.map(i=>`<div class="hbr" title="${esc(i.title||'')}"><span class="hbl">${i.label}</span><span class="hbt"><b style="width:${Math.max(0,(i.value||0)/mx*100)}%;background:${i.color||C1}"></b>${i.tick!=null?`<u style="left:${i.tick/mx*100}%"></u>`:''}</span><span class="hbv num">${i.note??nf(i.value)}</span></div>`).join('')+`</div>`;
+}
+/* Barras verticales apiladas por día: days [{label, parts:[{v,color,name}]}] */
+function vstack(days,o={}){
+  if(!days.length)return empty('Sin datos todavía.');
+  const W=560,H=o.h||150,L=34,B=22,T=8,mx=o.max||Math.max(1,...days.map(d=>d.parts.reduce((a,p)=>a+(p.v||0),0)));
+  const bw=Math.min(40,(W-L-8)/days.length-6);let g='';
+  [0,mx/2,mx].forEach(v=>{const y=H-B-v/mx*(H-B-T);g+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="#262b36"/><text x="${L-4}" y="${y+3}" text-anchor="end">${nf(v,0)}</text>`});
+  days.forEach((d,i)=>{const x=L+6+i*((W-L-8)/days.length);let y=H-B;
+    d.parts.forEach((p,j)=>{const h=(p.v||0)/mx*(H-B-T);if(h<=0)return;y-=h;g+=`<rect x="${x}" y="${y+(j?2:0)}" width="${bw}" height="${Math.max(0,h-(j?2:0))}" rx="${j===d.parts.length-1?4:0}" fill="${p.color}"><title>${esc(d.label)} · ${esc(p.name)}: ${nf(p.v,0)}</title></rect>`});
+    g+=`<text x="${x+bw/2}" y="${H-6}" text-anchor="middle">${esc(d.label)}</text>`});
+  const names=[...new Map(days.flatMap(d=>d.parts).map(p=>[p.name,p.color])).entries()];
+  return `<div class="legend">${names.map(([n,c])=>`<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}</div><svg viewBox="0 0 ${W} ${H}" width="100%" class="chart">${g}</svg>`;
+}
+
+/* 1 · Salud con previsión */
+function renderHealth(s){const d=(s.drivers||[])[0];const el=$('gHealth');if(!d){el.innerHTML='<h2>Salud del piloto</h2>'+empty('Sin datos');return}
+  const hist=(S.history||[]).filter(x=>x.dh&&x.dh.length).map(x=>[x.ts,x.dh[0]]);
+  const fc=(d.forecast||[]).map(p=>[p.ts,p.h,p.n?`entreno ${p.n}x`:'']);
+  const mins=(d.forecast||[]).map(p=>[p.ts,p.min]);
+  const tr=(S.gains||[]).filter(g=>g.type==='drivers').map(g=>({x:g.ts,y:Math.max(0,(hist.find(h=>h[0]>=g.ts)||[0,0])[1]),title:`Entreno ${g.n}x · −${nf(g.spent,0)}% salud`}));
+  const fut=(d.forecast||[]).filter(p=>p.n).map(p=>({x:p.ts,y:p.h,color:C1,title:`Entreno previsto ${p.n}x`}));
+  const race=s.race?.time;const x0=Math.max(Date.now()/1000-3*86400,hist[0]?.[0]||Date.now()/1000);
+  el.innerHTML=`<h2>Salud del piloto · histórico y previsión hasta la salida</h2>`+lineChart({series:[{name:'Salud real',color:C3,pts:hist.filter(p=>p[0]>=x0)},{name:'Previsión',color:C3,dash:'5 4',pts:fc},{name:'Mínimo seguro',color:'#8b93a7',dash:'2 3',pts:mins,label:false}],
+    yMin:0,yMax:100,yTicks:[0,50,100],yFmt:v=>nf(v,0)+'%',xMin:x0,xMax:race||undefined,markers:[...tr.filter(m=>m.x>=x0),...fut],vlines:race?[{x:race,label:'Salida',color:'#f1c103'}]:[],
+    legendExtra:`<span><i style="background:${C2};border-radius:50%"></i>entreno hecho</span><span><i style="background:${C1};border-radius:50%"></i>entreno previsto</span>`,
+    xLabels:[[x0,fmtD(x0)],[Date.now()/1000,'ahora'],...(race?[[race,fmtD(race)]]:[])]})+
+    `<div class="small mut">Recuperación de ${esc(d.name)}: <b>+${nf(d.regen)}%/h</b>${d.detail?.age?` (${d.detail.age} años)`:''} · margen de cálculo ${Math.round(S.config.regen_safety*100)}% · llegada prevista ${nf(d.plan?.atRace,0)}%</div>`}
+
+/* 2 · Aprovechamiento */
+function renderUtil(){const u=S.util||{};const days=Object.keys(u).sort().slice(-10);const el=$('gUtil');
+  const tot=days.slice(-7).reduce((a,k)=>({sp:a.sp+(u[k].spent||0),w:a.w+(u[k].wasted||0)}),{sp:0,w:0});
+  const pct=tot.sp+tot.w>0?tot.sp/(tot.sp+tot.w)*100:null;
+  el.innerHTML=`<h2>Aprovechamiento de la salud</h2><div class="row"><div class="hero num" style="color:${pct==null?'var(--mut)':pct>=90?'var(--ok)':pct>=70?'var(--warn)':'var(--bad)'}">${pct==null?'—':nf(pct,0)+'%'}</div><div class="small mut">de la salud regenerada se convierte en entreno (7 días).<br>Lo que se pierde es recuperación desperdiciada con el piloto al 100%.</div></div>`+
+  vstack(days.map(k=>({label:k.slice(8)+'/'+k.slice(5,7),parts:[{v:u[k].spent,color:C1,name:'Gastada entrenando'},{v:u[k].wasted,color:C2,name:'Perdida al 100%'}]})))}
+
+/* 3 · Habilidades */
+function renderSkills(){const el=$('gSkills');const sh=S.statHist||[];const id=(S.snapshot?.drivers||[])[0]?.id;
+  if(!id||!sh.length){el.innerHTML='<h2>Habilidades del piloto</h2>'+empty('Se registra cada 2 h.');return}
+  const keys=Object.keys(S.statNames||{});const at=(S.snapshot.drivers[0].detail||{}).atrophy||{};
+  const gains7={};(S.gains||[]).filter(g=>g.type==='drivers'&&g.ts>Date.now()/1000-7*86400).forEach(g=>g.gains.forEach(x=>gains7[x.title]=(gains7[x.title]||0)+x.change));
+  el.innerHTML=`<h2>Habilidades del piloto · objetivo de temporada 100%</h2><div class="sm">`+keys.map(k=>{const pts=sh.map(x=>[x.ts,x.drivers?.[id]?.stats?.[k]]).filter(p=>p[1]!=null);const last=pts.length?pts[pts.length-1][1]:null;const nm=S.statNames[k];
+    return `<div class="smc"><div class="row" style="justify-content:space-between"><b class="small">${esc(nm)}</b><span class="num small">${nf(last,1)}%</span></div>`+
+    (pts.length>1?lineChart({w:240,h:70,left:4,series:[{name:nm,color:C1,pts}],yMin:Math.max(0,Math.min(...pts.map(p=>p[1]))-2),yMax:100,yTicks:[],xLabels:[],tipX:fmtDT}):`<div class="bar" style="margin:10px 0"><b style="width:${last||0}%;background:${C1}"></b><u style="left:100%"></u></div>`)+
+    `<div class="small mut">7 d: <span style="color:${gains7[nm]?'var(--ok)':'inherit'}">${gains7[nm]?'+'+nf(gains7[nm],2):'0'}</span>${at[k]!=null?` · atrofia ${at[k]}%/carrera`:''}</div></div>`}).join('')+`</div>`}
+
+/* 4 · Ganancia por 10% de salud */
+function renderEff(){const el=$('gEff');const g=(S.gains||[]).filter(x=>x.type==='drivers'&&x.spent>0);
+  const by={};g.forEach(x=>{const b=by[x.focus]||(by[x.focus]={sp:0,gain:0,n:0});b.sp+=x.spent;b.gain+=x.gains.reduce((a,y)=>a+y.change,0);b.n++});
+  const items=Object.entries(by).map(([f,b])=>({label:esc(G(f)),value:b.gain/(b.sp/10),note:`${nf(b.gain/(b.sp/10),3)} pts`,title:`${b.n} entrenos · ${nf(b.sp,0)}% salud gastada`,color:C1}));
+  const recent=g.slice(-8).reverse();
+  el.innerHTML=`<h2>Rendimiento del entrenamiento</h2><div class="small mut" style="margin-bottom:6px">Puntos de habilidad ganados por cada 10% de salud gastado, por rasgo.</div>`+hbars(items,{empty:'Aparecerá tras los primeros entrenos registrados.'})+
+  (recent.length?`<table class="small" style="margin-top:10px"><tr><th>Cuándo</th><th>Rasgo</th><th>Int.</th><th>Salud</th><th>Ganado</th></tr>${recent.map(x=>`<tr><td>${fmtDT(x.ts)}</td><td>${esc(G(x.focus))}</td><td>${x.n}x</td><td class="num">−${nf(x.spent,0)}%</td><td>${x.gains.length?x.gains.map(y=>`${esc(y.title)} +${nf(y.change,2)}`).join(', '):'<span class="mut">progreso</span>'}</td></tr>`).join('')}</table>`:'')}
+
+/* 5 · Boxes */
+function renderCrewSm(s){const el=$('gCrew');const c=s.crew||[];const h=(S.history||[]).filter(x=>x.chs&&x.chs.length);
+  el.innerHTML=`<h2>Boxes · salud (7 días)</h2><div class="sm">`+c.map((x,i)=>`<div class="smc"><div class="row" style="justify-content:space-between"><b class="small">${esc(x.name)}</b><span class="num small" style="color:${col(x.health)}">${Math.floor(x.health)}%</span></div>`+
+   (h.length>1?lineChart({w:240,h:60,left:4,series:[{name:'Salud',color:C3,pts:h.map(p=>[p.ts,p.chs[i]])}],yMin:0,yMax:100,yTicks:[],xLabels:[]}):'')+
+   `<div class="small mut">${x.focus?'Entrena '+esc(G(x.focus)):'al máximo'} · progreso ${Math.floor(x.progress||0)}%</div></div>`).join('')+`</div>`}
+
+/* 6 · Resultados */
+function renderResults(){const el=$('gResults');const rs=[...(S.reports||[])].reverse();
+  if(rs.length<1){el.innerHTML='<h2>Tendencia de resultados</h2>'+empty('Sin carreras todavía.');return}
+  const idx=rs.map((r,i)=>i);const lab=rs.map(r=>String(r.name||'').replace(/^iGP de\s*/,'').slice(0,10));
+  const xl=rs.length>1?[[0,lab[0]],[rs.length-1,lab[rs.length-1]]]:[[0,lab[0]]];const mxPos=Math.max(...rs.map(r=>Math.max(r.of||0,r.pos||0,r.quali||0)),2);
+  el.innerHTML=`<h2>Tendencia de resultados · ${rs.length} carreras</h2><div class="grid2"><div><div class="small mut">Posición (arriba = mejor)</div>`+
+  lineChart({h:170,series:[{name:'Carrera',color:C1,dots:true,pts:rs.map((r,i)=>[i,r.pos,r.name])},{name:'Clasificación',color:C2,dots:true,pts:rs.map((r,i)=>[i,r.quali,r.name])}],invert:true,yMin:1,yMax:mxPos,yTicks:[1,Math.round(mxPos/2),mxPos],yFmt:v=>nf(v,0)+'º',xLabels:xl,tipX:i=>rs[Math.round(i)]?.name||''})+
+  `</div><div><div class="small mut">Distancia al ganador (s)</div>`+lineChart({h:170,series:[{name:'Distancia',color:C3,dots:true,pts:rs.map((r,i)=>[i,r.gapSec,r.name])}],yMin:0,yFmt:v=>nf(v,0)+' s',xLabels:xl,tipX:i=>rs[Math.round(i)]?.name||''})+
+  `</div></div><div class="grid2"><div><div class="small mut">Vuelta rápida: % más lenta que la mejor</div>`+lineChart({h:140,series:[{name:'Vuelta rápida',color:C4,dots:true,pts:rs.map((r,i)=>[i,r.bestGapPct,r.best])}],yMin:0,yFmt:v=>nf(v,1)+'%',xLabels:xl,tipX:i=>rs[Math.round(i)]?.name||''})+
+  `</div><div><div class="small mut">Puntos por carrera</div>`+vstack(rs.slice(-12).map(r=>({label:String(r.name||'').replace(/^iGP de\s*/,'').slice(0,3),parts:[{v:r.pts||0,color:C1,name:'Puntos'}]})),{h:140,max:Math.max(10,...rs.map(r=>r.pts||0))})+`</div></div>`}
+
+/* 7 · Desarrollo del monoplaza */
+function renderDesign(s){const el=$('gDesign');const d=s.car?.design;if(!d){el.innerHTML='<h2>Desarrollo del monoplaza</h2>'+empty('Sin datos de diseño.');return}
+  const adv=d.advice||{};const items=d.attrs.map(a=>({label:`${esc(a.name)}${a.research?' <span class="pill" style="padding:0 5px">investigando</span>':''}${a.strong?' <span title="Fortaleza del Jefe de Diseño">▲</span>':''}${a.weak?' <span title="Debilidad del Jefe de Diseño">▼</span>':''}`,value:a.mine,tick:a.max,
+    color:a.research?C3:(adv.dpTargets||[]).includes(a.key)?C2:C1,note:a.gap>0?`−${nf(a.gap,0)}`:'líder',title:`Tú ${a.mine} · máximo liga ${a.max}${a.best?' ('+a.best+')':''}`}));
+  const ch=S.carHist||[];
+  el.innerHTML=`<h2>Desarrollo del monoplaza · tú frente al mejor de la liga <span class="pill">parrilla ${nf(d.rank,0)}º</span></h2>
+  <div class="legend"><span><i style="background:${C3}"></i>investigando</span><span><i style="background:${C2}"></i>recomendado para puntos de diseño</span><span><i style="background:${C1}"></i>resto</span><span><i style="background:var(--acc);width:2px"></i>máximo de la liga</span></div>`+hbars(items,{max:300})+
+  `<div class="alert ${adv.researchOk?'':'warn'}" style="margin-top:10px">${adv.researchOk?'✓ Investigas la mayor diferencia con el líder':'Investigación: la mayor diferencia está en <b>'+esc(S.attrNames[adv.researchBest])+'</b>'}${(s.car.designPoints||0)?` · Gasta ${s.car.designPoints} DP en <b>${(adv.dpTargets||[]).map(k=>esc(S.attrNames[k])).join(', ')}</b> (no en lo que investigas: reduciría la ganancia)`:''}${adv.racesLeft!=null?` · Quedan <b>${adv.racesLeft}</b> carreras de temporada; los DP no gastados antes de la última se pierden`:''}</div>`+
+  (ch.length>1?`<div class="small mut" style="margin-top:8px">Diseño total por carrera</div>`+lineChart({h:120,series:[{name:'Tu diseño',color:C1,dots:true,pts:ch.map(x=>[x.ts,Object.values(x.mine).reduce((a,b)=>a+(b||0),0)])},{name:'Suma de máximos',color:'#8b93a7',dash:'4 3',pts:ch.map(x=>[x.ts,Object.values(x.max).reduce((a,b)=>a+(b||0),0)])}]}):'')}
+
+/* 8 · Desgaste de neumáticos */
+function renderTyres(){const el=$('gTyres');const tc=S.tyreCurves||{};const order=['SS','S','M','H'],cols={SS:C2,S:C4,M:C1,H:C3};
+  const series=order.filter(c=>tc[c]&&tc[c].pts.length>1).map(c=>({name:`${c} (${tc[c].n})`,color:cols[c],pts:[[0,100],...tc[c].pts.map((v,i)=>[i+1,v])]}));
+  const pr=(S.reports||[]).filter(r=>r.pred&&r.stints?.length).slice(0,3);
+  el.innerHTML=`<h2>Desgaste real de neumáticos · tus tramos</h2><div class="small mut">Neumático restante por vuelta del tramo (media de tus carreras; entre paréntesis, nº de tramos)</div>`+
+  lineChart({direct:true,series,yMin:0,yMax:100,yTicks:[0,50,100],yFmt:v=>nf(v,0)+'%',xFmt:v=>'v'+nf(v,0),tipX:v=>'Vuelta '+nf(v,0),empty:'Se aprende de tus carreras.'})+
+  (S.strategy?.model?`<div class="small mut">Modelo actual (${esc(S.strategy.race)}): ${['SS','S','M','H'].map(c=>`${c} ${nf(S.strategy.model.wear[c],1)}%/v${S.strategy.model.decline?.[c]?` (−${nf(S.strategy.model.decline[c]*100,1)}%/v por aligerarse)`:''}`).join(' · ')}</div>`:'')+
+  (pr.length?`<table class="small" style="margin-top:8px"><tr><th>Carrera</th><th>Tramo</th><th>Previsto al final</th><th>Real</th></tr>${pr.flatMap(r=>r.stints.map((s,i)=>{const p=r.pred[i];return `<tr><td>${i?'':esc(r.name)}</td><td>${tyre(s.c)}${s.n}v</td><td class="num">${p?p.end+'%':'—'}</td><td class="num">${Math.round(s.endTyre)}%</td></tr>`})).join('')}</table>`:'<div class="small mut" style="margin-top:6px">La comparación previsto/real aparecerá tras la primera carrera con estrategia calculada.</div>')}
+
+/* 9 · Finanzas */
+function renderFinance(s){const el=$('gFin');const fh=S.finHist||[];const f=s.finance||{};const lr=f.lastRace||{};
+  const items=Object.entries(lr).filter(([k,v])=>k!=='Total'&&v).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:esc(S.finNames[k]||k),value:Math.abs(v),color:v>=0?C1:C2,note:(v>=0?'+':'−')+money(Math.abs(v))}));
+  el.innerHTML=`<h2>Finanzas</h2><div class="grid2"><div><div class="small mut">Saldo</div>`+lineChart({h:150,series:[{name:'Saldo',color:C1,pts:fh.map(x=>[x.ts,x.balance/1e6])}],yFmt:v=>nf(v,0)+' M'})+
+  `</div><div><div class="small mut">Última carrera: ${lr.Total!=null?`<b style="color:${lr.Total>=0?'var(--ok)':'var(--bad)'}">${lr.Total>=0?'+':'−'}${money(Math.abs(lr.Total))}</b>`:'—'} · temporada ${f.sTotal!=null?money(f.sTotal):'—'}</div>`+
+  `<div class="legend"><span><i style="background:${C1}"></i>ingreso</span><span><i style="background:${C2}"></i>gasto</span></div>`+hbars(items,{empty:'Sin desglose.'})+`</div></div>`}
+
+function renderCharts(s){renderHealth(s);renderUtil();renderSkills();renderEff();renderCrewSm(s);renderResults();renderDesign(s);renderTyres();renderFinance(s)}
+
+const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtT=ts=>ts?new Date(ts*1000).toLocaleString('es-ES',{weekday:'short',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const fmtH=ts=>ts?new Date(ts*1000).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'—';
@@ -106,7 +267,7 @@ function render(){
   const errs=[...(S.errors||[])];if(!f.configured)errs.unshift('Falta usuario/contraseña en la configuración del complemento.');
   $('errs').hidden=!errs.length;$('errs').innerHTML=errs.map(esc).join('<br>');
   $('cfg').innerHTML=`Margen: ${Math.round(S.config.regen_safety*100)}% de la regeneración · 100% salud ${S.config.race_margin_min} min antes · colchón ${S.config.spare_ticks} h · rasgo: ${esc(G(S.config.focus_mode)==='auto'?'automático':G(S.config.focus_mode))}`;
-  renderRace(s);renderDriver(s);renderChart();renderStrategy();renderAlerts();renderReport();renderCrew(s);renderCar(s);renderContracts(s);renderHQ(s);renderLog();
+  renderRace(s);renderDriver(s);renderCharts(s);renderStrategy();renderAlerts();renderReport();renderCrew(s);renderCar(s);renderContracts(s);renderHQ(s);renderLog();
 }
 function renderRace(s){const r=s.race||{};const d=(s.drivers||[])[0];
   $('race').innerHTML=`<h2>Próxima carrera <span class="pill">GP ${esc(r.round||'')}</span></h2>
@@ -118,7 +279,7 @@ function renderRace(s){const r=s.race||{};const d=(s.drivers||[])[0];
   <div class="grid2 mini small" style="margin-top:10px">
    <div>Desgaste neumáticos ${bar((r.tyreWear||0)*100,null,'var(--blue)')}</div><div>Consumo combustible ${bar((r.fuel||0)*100,null,'var(--blue)')}</div>
   </div>
-  ${d&&d.plan?`<div style="margin-top:6px">Salud prevista del piloto en la salida: <b style="color:${d.plan.atRace>=100?'var(--ok)':'var(--bad)'}">${d.plan.atRace>=100?'100%':Math.floor(d.plan.atRace)+'%'}</b> <span class="mut small">(${d.plan.ticks} h de regeneración garantizadas)</span></div>`:''}`}
+  ${d&&d.plan?`<div style="margin-top:6px">Salud garantizada del piloto en la salida: <b style="color:${d.plan.atRace>=100?'var(--ok)':'var(--bad)'}">${d.plan.atRace>=100?'100%':Math.floor(d.plan.atRace)+'%'}</b> <span class="mut small">(${d.plan.ticks} h de regeneración garantizadas)</span></div>`:''}`}
 function renderDriver(s){const ds=s.drivers||[];
   $('driver').innerHTML=`<h2>Piloto</h2>`+ds.map(d=>{const p=d.plan||{},det=d.detail||{},gr=det.groups||{};
    return `<div class="row"><div class="big">${esc(d.name)}</div><span class="pill">Entrena: ${esc(G(d.focus))}</span></div>
@@ -129,7 +290,7 @@ function renderDriver(s){const ds=s.drivers||[];
    <div class="small">${p.n?`Próximo entreno: <b>${p.n}x</b> (−${p.n*d.cost}% salud) → ${p.atRaceIfTrain>=100?'sigue llegando al 100%':'⚠️'}`:'Próximo entreno: <b>ninguno</b> — no hay salud de sobra sin comprometer la carrera'}</div>
    <div class="mini small" style="margin-top:10px">${Object.entries(gr).map(([g,v])=>`<div>${esc(G(g))} <span class="num">${v}%</span>${bar(v,null,g===d.focus?'var(--acc)':'#5b6478')}</div>`).join('')}
    ${det.experience!=null?`<div class="mut">Experiencia ${det.experience}% (no entrenable, sube corriendo) · Talento ${det.talent}%</div>`:''}</div>`}).join('<hr style="border-color:var(--line)">')||'<span class="mut">Sin datos</span>'}
-function renderChart(){const h=(S.history||[]).filter(x=>x.dh&&x.dh.length);const W=560,H=170,P=26;
+function renderChartOld(){const h=(S.history||[]).filter(x=>x.dh&&x.dh.length);const W=560,H=170,P=26;
   if(h.length<2){$('chart').innerHTML='<h2>Salud y progreso (7 días)</h2><span class="mut">Se irá rellenando con cada actualización.</span>';return}
   const t0=h[0].ts,t1=h[h.length-1].ts,x=t=>P+(t-t0)/(t1-t0||1)*(W-P-6),y=v=>H-18-(v/100)*(H-30);
   const line=(k,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2" points="${h.filter(p=>p[k]!=null&&(Array.isArray(p[k])?p[k][0]!=null:true)).map(p=>x(p.ts)+','+y(Array.isArray(p[k])?p[k][0]:p[k])).join(' ')}"/>`;
@@ -165,6 +326,9 @@ function renderContracts(s){const c=s.contracts||{};$('contracts').innerHTML=`<h
 function renderHQ(s){const h=s.hq||[];$('hq').innerHTML=`<h2>Sede central</h2><div class="kv small">${h.map(b=>`<span class="mut">${esc(b.name)}</span><span>L${b.level}${b.upgradeEnds?` · mejora: <span data-cd="${b.upgradeEnds}">${cd(b.upgradeEnds)}</span>`:''}</span>`).join('')}</div>`}
 function renderLog(){const l=S.log||[];$('log').innerHTML=`<h2>Registro del bot</h2><div class="log small">${l.map(e=>`<div><span class="k">${fmtH(e.ts)}</span> <span class="k k-${esc(e.kind)}">${esc(e.kind)}</span> ${esc(e.msg)}</div>`).join('')||'<span class="mut">Sin actividad todavía.</span>'}</div>`;
   $('nextTrain').innerHTML=S.nextTrain?`Próxima comprobación de entrenamiento: <b>${fmtH(S.nextTrain)}</b> (cada hora, justo tras la regeneración)`:''}
+let TAB=(()=>{try{return localStorage.getItem('igpTab')||'resumen'}catch(e){return 'resumen'}})();
+function showTab(t){TAB=t;try{localStorage.setItem('igpTab',t)}catch(e){}document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.querySelectorAll('[data-tab]').forEach(s=>s.classList.toggle('show',s.dataset.tab===t))}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));showTab(TAB);
 setInterval(()=>document.querySelectorAll('[data-cd]').forEach(e=>{const t=+e.dataset.cd;if(t)e.textContent=cd(t)}),1000);
 load();setInterval(load,30000);
 </script>
