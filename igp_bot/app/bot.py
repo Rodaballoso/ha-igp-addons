@@ -382,6 +382,9 @@ class Bot:
 
         # carrera
         rv = race.get("vars", {})
+        if not rv.get("raceName"):
+            log.warning("p=race sin datos: status=%s claves=%s vars=%s", race.get("_status"),
+                        sorted(k for k in race if k not in ("csrf", "units"))[:12], sorted(rv)[:15])
         lock = ISO.search(str(rv.get("raceLockStatus", "")))
         snap["race"] = {"name": txt(rv.get("raceName")), "time": race_ts, "lock": iso_ts(lock.group()) if lock else None,
                         "laps": int(num(rv.get("raceLaps")) or 0), "saved": str(rv.get("d1Saved")) == "1",

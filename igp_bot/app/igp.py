@@ -76,7 +76,7 @@ class IGP:
             self.jar.save(ignore_discard=True, ignore_expires=True)
         except Exception:
             pass
-        time.sleep(0.4)  # ritmo humano entre peticiones
+        time.sleep(1.0)  # ritmo humano entre peticiones
         try:
             out = json.loads(raw)
             if isinstance(out, dict):
@@ -85,8 +85,14 @@ class IGP:
         except ValueError:
             return {"_status": status, "_raw": raw[:400]}
 
-    def fetch(self, page):
-        return self._req(f"/index.php?action=fetch&{page}&csrfName=&csrfToken=")
+    def fetch(self, page, retries=2):
+        for i in range(retries + 1):
+            r = self._req(f"/index.php?action=fetch&{page}&csrfName=&csrfToken=")
+            if r.get("_status", 200) < 500 and "_raw" not in r:
+                return r
+            log.warning("fetch %s → HTTP %s (intento %d)", page, r.get("_status"), i + 1)
+            time.sleep(2 + 3 * i)
+        return r
 
     def _post(self, path, fields, multipart=False):
         if not ALLOWED_POST.match(path) or FORBIDDEN.search(path.replace("type=train", "")):

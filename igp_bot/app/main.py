@@ -2,6 +2,8 @@
 import json
 import logging
 import os
+import signal
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -113,7 +115,18 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True})
 
 
+def _stop(*_):
+    log.info("Apagando")
+    if BOT.lock.acquire(timeout=5):
+        try:
+            BOT.save()
+        finally:
+            BOT.lock.release()
+    os._exit(0)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, _stop)
     threading.Thread(target=scheduler, daemon=True).start()
     log.info("Panel en puerto %s", PORT)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
