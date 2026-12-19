@@ -8,6 +8,7 @@ import logging
 import re
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from http.cookiejar import MozillaCookieJar
 
@@ -82,10 +83,15 @@ class IGP:
         return isinstance(resp, dict) and isinstance(resp.get("vars"), dict) and "table" in resp["vars"]
 
     def ensure_login(self):
-        r = self.fetch("p=training")
-        if self.is_logged(r):
-            return r
         if not self.username or not self.password:
+            raise AuthError("Falta usuario o contraseña en la configuración del complemento")
+        try:
+            r = self.fetch("p=training")
+            if self.is_logged(r):
+                return r
+        except urllib.error.HTTPError:
+            pass  # sin sesión iGP puede responder 500
+        if False:
             raise AuthError("Falta usuario o contraseña en la configuración del complemento")
         if time.time() - self.last_login_try < 1800:
             raise AuthError("Sesión caída; reintento de login en espera (máx. 1 cada 30 min)")
