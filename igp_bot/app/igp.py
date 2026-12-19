@@ -161,9 +161,15 @@ class IGP:
 
     # ── única acción permitida ──
     def train(self, focus_type, rows, intensity, csrf):
-        # mismo orden y campos que el formulario del navegador: intensidad, casilla «todos» (0), filas, rasgos
+        """Entrena igual que el botón del juego: GET con los campos en la URL, en el mismo orden."""
+        base = f"/index.php?action=send&addon=igp&type=train&focus={focus_type}&jsReply=train&ajax=1"
+        if not ALLOWED_POST.match(base) or FORBIDDEN.search(base.replace("type=train", "")):
+            raise GuardError(f"Acción bloqueada por la guardia de tokens: {base}")
         fields = [("intensity", str(intensity)), ("c[]", "0")]
-        fields += [("c[]", r["id"]) for r in rows]
-        fields += [(r["id"], r["focus"]) for r in rows]
+        for r in rows:
+            fields += [("c[]", r["id"]), (r["id"], r["focus"])]
+        for k, _ in fields:
+            if FORBIDDEN.search(k):
+                raise GuardError(f"Campo bloqueado por la guardia de tokens: {k}")
         fields += [("csrfName", csrf["name"]), ("csrfToken", csrf["token"])]
-        return self._post(f"/index.php?action=send&addon=igp&type=train&focus={focus_type}&jsReply=train&ajax=1", fields)
+        return self._req(base + "&" + urllib.parse.urlencode(fields))

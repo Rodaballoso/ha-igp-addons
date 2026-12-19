@@ -347,7 +347,8 @@ class Bot:
                 return
             after = parse_rows(post.get("vars", {}).get(key))
             before = {r["id"]: r["health"] for r in rows}
-            if not any(a["health"] < before.get(a["id"], 0) for a in after):
+            applied = bool(resp.get("trained")) if isinstance(resp, dict) else False
+            if not applied and not any(a["health"] < before.get(a["id"], 0) for a in after):
                 self.event("warn", f"iGP no aplicó el entrenamiento de {label.lower()} ({resp_info})")
                 continue
             self.event("train", f"Entrenado {label.lower()} {n}x ({desc}) → " +
