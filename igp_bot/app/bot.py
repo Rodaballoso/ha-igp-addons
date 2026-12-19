@@ -275,8 +275,9 @@ class Bot:
                 self.s.update(json.load(f))
         except Exception:
             pass
-        if self.s.get("bootV", 0) < 2:          # v1.1: rehacer el aprendizaje e historial de informes
+        if self.s.get("bootV", 0) < 3:          # v1.1: rehacer el aprendizaje e historial de informes
             self.s["bootstrapped"] = False
+            self.s["reports"] = [r for r in self.s["reports"] if "gapSec" in r]
 
     # ── persistencia y registro ──
     def save(self):
@@ -656,6 +657,7 @@ class Bot:
         fv = finn.get("vars", {})
         snap["finance"] = {k: num(str(fv.get(k, "")).replace(",", "")) for k in ("sTotal", "sWages", "sSponsors", "sPrizes", "sCars", "sHQ")}
         snap["finance"]["lastRace"] = {k: num(str(fv.get("d" + k, "")).replace(",", "")) for k in FIN_KEYS}
+        snap["finance"]["lastRace"]["Total"] = sum(v for k, v in snap["finance"]["lastRace"].items() if k != "Total" and v)
         snap["finance"]["season"] = {k: num(str(fv.get("s" + k, "")).replace(",", "")) for k in FIN_KEYS}
         fh = self.s["finHist"]
         if not fh or now - fh[-1]["ts"] > 3 * 3600:
@@ -769,7 +771,7 @@ class Bot:
                 self.s["lastReported"] = ids[-1]
             self.event("info", f"Aprendizaje inicial con {len(ids)} carreras ({n_rep} informes históricos)")
         self.s["bootstrapped"] = True
-        self.s["bootV"] = 2
+        self.s["bootV"] = 3
 
     # ── 6 · calculadora de paradas ──
     def plan_strategies(self, laps, m, need_two, practice):
