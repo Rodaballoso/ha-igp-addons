@@ -87,12 +87,15 @@ nav.tabs{display:flex;gap:6px;padding:10px 16px 0;max-width:1400px;margin:auto;o
   <section class="card c4" id="contracts" data-tab="equipo"></section>
   <section class="card c4" id="hq" data-tab="equipo"></section>
   <section class="card c7" id="gUtil" data-tab="entreno" style="order:-2"></section>
+  <section class="card" id="gSkillFc" data-tab="entreno"></section>
   <section class="card" id="gSkills" data-tab="entreno"></section>
   <section class="card c6" id="gEff" data-tab="entreno"></section>
   <section class="card c6" id="gCrew" data-tab="entreno"></section>
   <section class="card" id="gResults" data-tab="carreras"></section>
   <section class="card c7" id="gTyres" data-tab="carreras"></section>
+  <section class="card c5" id="gPodium" data-tab="carreras"></section>
   <section class="card c8" id="gDesign" data-tab="equipo"></section>
+  <section class="card c4" id="gCarPlan" data-tab="equipo"></section>
   <section class="card" id="gFin" data-tab="equipo"></section>
   <section class="card" id="log" data-tab="registro"></section>
 </main>
@@ -213,11 +216,11 @@ function renderResults(){const el=$('gResults');const rs=[...(S.reports||[])].re
 
 /* 7 · Desarrollo del monoplaza */
 function renderDesign(s){const el=$('gDesign');const d=s.car?.design;if(!d){el.innerHTML='<h2>Desarrollo del monoplaza</h2>'+empty('Sin datos de diseño.');return}
-  const adv=d.advice||{};const items=d.attrs.map(a=>({label:`${esc(a.name)}${a.research?' <span class="pill" style="padding:0 5px">investigando</span>':''}${a.strong?' <span title="Fortaleza del Jefe de Diseño">▲</span>':''}${a.weak?' <span title="Debilidad del Jefe de Diseño">▼</span>':''}`,value:a.mine,tick:a.max,
-    color:a.research?C3:(adv.dpTargets||[]).includes(a.key)?C2:C1,note:a.gap>0?`−${nf(a.gap,0)}`:'líder',title:`Tú ${a.mine} · máximo liga ${a.max}${a.best?' ('+a.best+')':''}`}));
+  const adv=d.advice||{};const items=d.attrs.map(a=>({label:`${a.role==='excluded'?'<span class="mut">':''}${esc(a.name)}${a.role==='excluded'?'</span>':''}${a.role==='priority'?' ★':''}${a.research?' <span class="pill" style="padding:0 5px">investigando</span>':''}${a.strong?' <span title="Fortaleza del Jefe de Diseño">▲</span>':''}${a.weak?' <span title="Debilidad del Jefe de Diseño">▼</span>':''}`,value:a.mine,tick:a.max,
+    color:a.role==='excluded'?'#3a3f4b':a.research?C3:(adv.dpTargets||[]).includes(a.key)?C2:a.role==='priority'?C1:'#5b6478',note:a.gap>0?`−${nf(a.gap,0)}`:'líder',title:`Tú ${a.mine} · máximo liga ${a.max}${a.best?' ('+a.best+')':''}`}));
   const ch=S.carHist||[];
   el.innerHTML=`<h2>Desarrollo del monoplaza · tú frente al mejor de la liga <span class="pill">parrilla ${nf(d.rank,0)}º</span></h2>
-  <div class="legend"><span><i style="background:${C3}"></i>investigando</span><span><i style="background:${C2}"></i>recomendado para puntos de diseño</span><span><i style="background:${C1}"></i>resto</span><span><i style="background:var(--acc);width:2px"></i>máximo de la liga</span></div>`+hbars(items,{max:300})+
+  <div class="legend"><span><i style="background:${C3}"></i>investigando</span><span><i style="background:${C2}"></i>recomendado para puntos de diseño</span><span><i style="background:${C1}"></i>prioritario</span><span><i style="background:#5b6478"></i>secundario</span><span><i style="background:#3a3f4b"></i>excluido</span><span><i style="background:var(--acc);width:2px"></i>máximo de la liga</span></div>`+hbars(items,{max:300})+
   `<div class="alert ${adv.researchOk?'':'warn'}" style="margin-top:10px">${adv.researchOk?'✓ Investigas la mayor diferencia con el líder':'Investigación: la mayor diferencia está en <b>'+esc(S.attrNames[adv.researchBest])+'</b>'}${(s.car.designPoints||0)?` · Gasta ${s.car.designPoints} DP en <b>${(adv.dpTargets||[]).map(k=>esc(S.attrNames[k])).join(', ')}</b> (no en lo que investigas: reduciría la ganancia)`:''}${adv.racesLeft!=null?` · Quedan <b>${adv.racesLeft}</b> carreras de temporada; los DP no gastados antes de la última se pierden`:''}</div>`+
   (ch.length>1?`<div class="small mut" style="margin-top:8px">Diseño total por carrera</div>`+lineChart({h:120,series:[{name:'Tu diseño',color:C1,dots:true,pts:ch.map(x=>[x.ts,Object.values(x.mine).reduce((a,b)=>a+(b||0),0)])},{name:'Suma de máximos',color:'#8b93a7',dash:'4 3',pts:ch.map(x=>[x.ts,Object.values(x.max).reduce((a,b)=>a+(b||0),0)])}]}):'')}
 
@@ -237,7 +240,41 @@ function renderFinance(s){const el=$('gFin');const fh=S.finHist||[];const f=s.fi
   `</div><div><div class="small mut">Última carrera: ${lr.Total!=null?`<b style="color:${lr.Total>=0?'var(--ok)':'var(--bad)'}">${lr.Total>=0?'+':'−'}${money(Math.abs(lr.Total))}</b>`:'—'} · temporada ${f.sTotal!=null?money(f.sTotal):'—'}</div>`+
   `<div class="legend"><span><i style="background:${C1}"></i>ingreso</span><span><i style="background:${C2}"></i>gasto</span></div>`+hbars(items,{empty:'Sin desglose.'})+`</div></div>`}
 
-function renderCharts(s){renderHealth(s);renderUtil();renderSkills();renderEff();renderCrewSm(s);renderResults();renderDesign(s);renderTyres();renderFinance(s)}
+
+/* Previsión de habilidades */
+function renderSkillFc(s){const el=$('gSkillFc');const d=(s.drivers||[])[0];const f=d?.skillForecast;
+  if(!f){el.innerHTML='<h2>Previsión de habilidades</h2>'+empty('Sin datos del piloto.');return}
+  const keys=Object.keys(f.perStat);const ser=f.series||{};
+  const rows=keys.map(k=>{const p=f.perStat[k];return `<tr><td>${esc(S.statNames[k]||k)}</td><td class="num">${nf(p.now,1)}%</td><td class="num">${p.reach?`<b style="color:var(--ok)">${fmtD(p.reach)}</b> <span class="mut">(${nf(p.days,0)} d)</span>`:`<span style="color:var(--warn)">no llega</span>`}</td><td class="num">${nf(p.peak,1)}%${p.reach?'':` <span class="mut">${fmtD(p.peakTs)}</span>`}</td></tr>`}).join('');
+  const groups=[['ability','Habilidad de conducción',['Fast','Slow','Defending','Attacking'],C1],['mental','Mental',['Composure','Focus','Morale','Knowledge'],C2],['physical','Físico',['Stamina'],C3]];
+  const gser=groups.map(([g,n,ks,c])=>{const base=ser[ks[0]]||[];return {name:n,color:c,pts:base.map((pt,i)=>[pt[0],ks.reduce((a,k)=>a+((ser[k]||[])[i]?.[1]??0),0)/ks.length])}});
+  el.innerHTML=`<h2>Previsión de habilidades · ¿cuándo llega cada una al 100%?</h2>
+  <div class="grid2"><div>${lineChart({h:200,series:gser,yMax:100,yFmt:v=>nf(v,0)+'%',vlines:(f.resets||[]).map((t,i)=>({x:t,label:i?'':'fin de temporada',color:'#8b93a7'})),legendExtra:'<span class="mut">media por grupo · líneas punteadas = fin de temporada</span>'})}</div>
+  <div><table class="small"><tr><th>Habilidad</th><th>Ahora</th><th>100% el…</th><th>Máximo previsto</th></tr>${rows}</table></div></div>
+  <div class="small mut" style="margin-top:8px">Supuestos: <b>${nf(f.itersDay,1)}</b> sesiones de 10% de salud al día (aprovechamiento ${nf(f.util*100,0)}%) · <b>${nf(f.ptsDay,2)}</b> puntos de habilidad/día repartidos entre el grupo que se entrena · ganancia por barra de progreso completa: <b>${nf(f.gainPerBar,2)}</b> (${f.barsObserved?`aprendido de ${f.barsObserved} barras`:'valor observado inicial'}) · reajuste de −${nf(f.resetPct,0)}% al final de cada temporada de ${f.seasonDays} carreras.
+  <br>Tope de equilibrio si un grupo se entrenara en exclusiva: ${Object.entries(f.equilibrium||{}).map(([g,v])=>`${esc(G(g))} ${nf(v,0)}%`).join(' · ')}. Orden de entreno previsto: ${(f.focusOrder||[]).map(g=>esc(G(g))).join(' → ')}.</div>`}
+
+/* Plan de desarrollo */
+function renderCarPlan(s){const el=$('gCarPlan');const d=s.car?.design;const p=d?.plan;
+  if(!p){el.innerHTML='<h2>Plan de desarrollo</h2>'+empty('Sin datos.');return}
+  const roleC={priority:C1,secondary:'#5b6478',excluded:'#3a3f4b',other:'#5b6478'};
+  const end=p.end.filter(e=>e.role!=='excluded').sort((a,b)=>(a.role==='priority'?0:1)-(b.role==='priority'?0:1));
+  el.innerHTML=`<h2>Plan de desarrollo · recomendación</h2>
+  <div class="alert" style="border-color:var(--acc)">🔒 Solo consejo: el bot <b>nunca</b> reparte puntos ni cambia la investigación. Lo haces tú a mano.</div>
+  <div class="small mut" style="margin:6px 0">Prioridad: ${S.carRoles.priority.map(k=>esc(S.attrNames[k])).join(', ')} · excluidos: ${S.carRoles.excluded.map(k=>esc(S.attrNames[k])).join(', ')} · ${p.dpPerRace} DP/carrera · potencia de investigación supuesta ${nf(p.researchPower*100,0)}%</div>
+  <table class="small"><tr><th>Carrera</th><th>Investigar</th><th>Gana</th><th>Puntos de diseño</th></tr>${p.plan.map(r=>`<tr><td>${r.race===1?'Próxima':'+'+(r.race-1)}</td><td>${r.research?esc(S.attrNames[r.research]):'—'}</td><td class="num">+${r.researchGain}</td><td>${Object.entries(r.dp).map(([k,v])=>`${esc(S.attrNames[k])} +${v}`).join(', ')||'<span class="mut">—</span>'}</td></tr>`).join('')}</table>
+  <div class="small mut" style="margin:10px 0 4px">Al final de temporada (barra = previsto · marca = máximo actual de la liga)</div>`+
+  hbars(end.map(e=>({label:esc(S.attrNames[e.key]),value:e.end,tick:e.max,color:roleC[e.role],note:`${e.now}→<b>${e.end}</b>`,title:e.role})),{max:300})}
+
+/* Estrategias ganadoras en el circuito */
+function renderPodium(){const el=$('gPodium');const st=S.strategy;
+  if(!st){el.innerHTML='<h2>Histórico del circuito</h2>'+empty('Se carga en las 72 h previas a la carrera.');return}
+  const t=st.track||{};const pod=st.podium||[];
+  el.innerHTML=`<h2>Histórico en ${esc(t.name||'')} <span class="pill">${t.races} carreras${t.pending?` · cargando ${t.pending}`:''}</span></h2>
+  <div class="small mut">${t.length?`${nf(t.length,3)} km · `:''}${t.stints} tramos y ${t.laps} vueltas limpias analizadas (tuyas y del top 5)${st.winStops!=null?` · el ganador suele parar <b>${st.winStops}</b> ${st.winStops===1?'vez':'veces'}`:''}</div>`+
+  (pod.length?`<table class="small" style="margin-top:6px"><tr><th>Carrera</th><th>Pos.</th><th>Piloto</th><th>Estrategia</th></tr>${pod.map(x=>`<tr class="${x.mine?'mine':''}"><td class="mut">${esc(String(x.raceId).slice(-4))}</td><td>${x.pos}º</td><td>${esc(x.driver)}</td><td>${esc(x.plan)}</td></tr>`).join('')}</table>`:empty('Sin carreras anteriores en este circuito.'))}
+
+function renderCharts(s){renderSkillFc(s);renderCarPlan(s);renderPodium();renderHealth(s);renderUtil();renderSkills();renderEff();renderCrewSm(s);renderResults();renderDesign(s);renderTyres();renderFinance(s)}
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -301,15 +338,23 @@ function renderChartOld(){const h=(S.history||[]).filter(x=>x.dh&&x.dh.length);c
   ${line('ch','var(--blue)')}${line('dp','var(--acc)')}${line('dh','var(--ok)')}
   <text x="${P}" y="${H-3}">${fmtT(t0)}</text><text x="${W-110}" y="${H-3}">${fmtT(t1)}</text></svg>`}
 function renderStrategy(){const st=S.strategy;
-  if(!st){$('strategy').innerHTML='<h2>Estrategia</h2><span class="mut">Se calcula en las 24 h previas a la carrera.</span>';return}
-  const t=st.tuya||{};const m=st.model||{};
-  $('strategy').innerHTML=`<h2>Estrategia · ${esc(st.race)} <span class="pill">${st.practice?'con datos de práctica':'sin práctica: estimación'}</span></h2>
+  if(!st){$('strategy').innerHTML='<h2>Estrategia</h2><span class="mut">Se calcula en las 48 h previas a la carrera.</span>';return}
+  const t=st.tuya||{};const m=st.model||{};const fu=st.fuel||{};const src=c=>m.src?.[c]||'';
+  const prof=(p,name,color,dash)=>({name,color,dash,pts:(p||[]).map(x=>[x.lap,x.tyre,x.c])});
+  $('strategy').innerHTML=`<h2>Estrategia · ${esc(st.race)} <span class="pill">${st.practice?'con datos de práctica':'modelo aprendido'}</span></h2>
   <table><tr><th>Plan</th><th>Paradas</th><th>Pérdida</th><th>Neumático al final</th></tr>
   ${(st.plans||[]).map((p,i)=>`<tr class="${i?'':'best'}"><td>${p.stints.map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')}</td><td>${p.stops}</td><td class="num">+${p.gap.toFixed(1)} s</td><td class="num small">${p.stints.map(s=>s.end+'%').join(' / ')}</td></tr>`).join('')}
-  <tr class="mine"><td>${(t.stints||[]).map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')} <span class="small mut">(la tuya)</span></td><td>${(t.stints||[]).length-1}</td><td class="num">${t.vsBest!=null?'+'+t.vsBest.toFixed(1)+' s':'—'}</td><td class="num small">${(t.stints||[]).map(s=>`<span style="color:${s.end<10?'var(--bad)':'inherit'}">${s.end}%</span>`).join(' / ')}</td></tr></table>
+  <tr class="mine"><td>${(t.stints||[]).map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')} <span class="small mut">(la tuya)</span></td><td>${Math.max(0,(t.stints||[]).length-1)}</td><td class="num">${t.vsBest!=null?'+'+t.vsBest.toFixed(1)+' s':'—'}</td><td class="num small">${(t.stints||[]).map(s=>`<span style="color:${s.end!=null&&s.end<10?'var(--bad)':'inherit'}">${s.end??'?'}%</span>`).join(' / ')}</td></tr></table>
   ${(t.issues||[]).length?`<div class="alert warn" style="margin-top:8px">⚠️ ${t.issues.map(esc).join('<br>⚠️ ')}</div>`:'<div class="small" style="margin-top:8px;color:var(--ok)">Tu estrategia es válida.</div>'}
-  <div class="small mut" style="margin-top:8px">Combustible necesario ~${st.fuelNeeded} L (${st.fuelPerLap} L/vuelta) · cargado ${t.fuel??'—'} L · ritmo ${esc(t.push||'—')}<br>
-  Modelo — desgaste %/vuelta: ${Object.entries(m.wear||{}).map(([c,v])=>`${c} ${v} <span title="${esc(m.src?.[c])}">${m.src?.[c]?.startsWith('apr')?'✓':'·'}</span>`).join(' · ')} · pérdida en boxes ${m.pitLoss} s ${m.pitSrc?.startsWith('apr')?'✓':'·'} <span title="✓ aprendido de tus carreras · por defecto">ⓘ</span></div>`}
+  <div class="grid2" style="margin-top:10px"><div>
+   <div class="small mut">Combustible</div>
+   <div class="kv small"><span class="mut">Previsión del juego</span><span>${nf(fu.predGame,2)} L/v</span><span class="mut">Aprendido aquí</span><span>${fu.learned?nf(fu.learned,2)+' L/v ('+fu.nLearned+' carreras)':'—'}</span><span class="mut">Usado</span><span><b>${nf(fu.used,2)} L/v</b>${fu.perKm?` · ${nf(fu.perKm,3)} L/km`:''}</span><span class="mut">Cargar</span><span><b>${nf(fu.need,0)} L</b> <span class="mut">(incluye ${nf(fu.margin,1)} L de margen)</span> · llevas ${t.fuel??'—'} L</span></div>
+   <div class="small mut" style="margin-top:8px">Modelo de neumáticos (vida máx. con ≥${S.config.min_tyre_end}%)</div>
+   <table class="small"><tr><th></th><th>1.ª vuelta</th><th>Vida</th><th>Ritmo</th><th>Fuente</th></tr>${['SS','S','M','H'].map(c=>`<tr><td>${tyre(c)}</td><td class="num">${nf(m.wear?.[c],1)}%</td><td class="num">${m.maxLaps?.[c]??'—'} v</td><td class="num">${m.delta?.[c]>0?'+':''}${nf(m.delta?.[c],2)} s</td><td class="mut">${esc(src(c))}</td></tr>`).join('')}</table>
+   <div class="small mut">Cada 10% de desgaste cuesta ${nf(m.kWear*10,2)} s/v · cada 10 L de combustible ${nf(m.kFuel*10,2)} s/v (${esc(m.regSrc)}) · parada ${nf(m.pitLoss,1)} s (${esc(m.pitSrc||'')}) · ritmo ${esc(t.push||'—')}</div>
+  </div><div><div class="small mut">Neumático restante vuelta a vuelta</div>`+
+   lineChart({h:200,series:[prof(st.bestProfile,'Mejor plan',C1),prof(st.mineProfile,'La tuya',C2,'5 4')],yMin:0,yMax:100,yTicks:[0,50,100],yFmt:v=>nf(v,0)+'%',xFmt:v=>'v'+nf(v,0),tipX:v=>'Vuelta '+nf(v,0),
+     bands:[{pts:[[1,S.config.min_tyre_end],[st.laps,S.config.min_tyre_end]],base:0,color:'#ff5a5f',op:.12}]})+`</div></div>`}
 function renderAlerts(){const a=S.alerts||[];$('alerts').innerHTML=`<h2>Avisos <span class="pill">${a.length}</span></h2>`+(a.map(x=>`<div class="alert ${esc(x.level)}">${esc(x.msg)}</div>`).join('')||'<span class="mut">Todo en orden.</span>')}
 function renderReport(){const rs=S.reports||[];if(!rs.length){$('report').innerHTML='<h2>Último informe</h2><span class="mut">Aparecerá tras la próxima carrera.</span>';return}
   const r=rs[0];

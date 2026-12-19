@@ -21,7 +21,10 @@ WWW = os.path.join(os.path.dirname(__file__), "www")
 
 DEFAULT_OPTS = {"username": "", "password": "", "dry_run": True, "train_drivers": True, "train_pitcrew": True,
                 "focus_mode": "auto", "regen_safety": 0.85, "race_margin_min": 20, "spare_ticks": 1,
-                "strategy_from_h": 24, "min_tyre_end": 10, "max_stops": 4, "history_races": 15, "refresh_min": 15}
+                "strategy_from_h": 48, "min_tyre_end": 10, "max_stops": 4, "history_races": 15, "refresh_min": 15,
+                "car_priority": "acceleration,braking,downforce,handling", "car_secondary": "fuel_economy,tyre_economy",
+                "car_excluded": "cooling,reliability", "research_power": 0.10, "season_reset_pct": 10.0,
+                "fuel_margin_laps": 1.0}
 
 
 def load_opts():

@@ -11,6 +11,22 @@ Bot 24/7 para iGP Manager con panel web en la barra lateral de Home Assistant.
 - **Informe post-carrera** con posición, clasificación, vuelta rápida, tramos, pérdida en boxes y estrategia del podio.
 - **Avisos** en el panel: estrategia sin guardar, bloqueo inminente, monoplaza, motor, contratos, DP sin gastar, sede…
 
+## Previsores (v1.2)
+- **Habilidades del piloto**: simula día a día el auto-entreno (salud → sesiones → barras de progreso → ganancia
+  aprendida por barra), la atrofia por carrera y el reajuste de fin de temporada (`season_reset_pct`), y estima
+  cuándo llega cada habilidad al 100 % o cuál será su máximo realista.
+- **Plan de desarrollo del monoplaza** (solo recomendación): prioriza `car_priority`
+  (por defecto aceleración, frenado, aerodinámica, conducción) y nunca recomienda `car_excluded`
+  (refrigeración, fiabilidad). Proyecta DP de la sede de Diseño e investigación (`research_power`) hasta fin de temporada.
+- **Calculadora avanzada**: en las 72 h previas descarga tus carreras anteriores en ese circuito (y el top 5),
+  aprende desgaste por compuesto con caída por combustible, consumo, pérdida en boxes y una regresión del
+  tiempo por vuelta (compuesto + desgaste + combustible). Simula cada estrategia vuelta a vuelta y optimiza
+  el reparto de vueltas. Muestra las estrategias ganadoras en ese circuito.
+
+## El bot nunca toca el diseño
+El código bloquea cualquier petición de diseño, investigación, reglaje, estrategia, reparaciones, patrocinios
+o fichajes. Solo puede iniciar sesión y entrenar. El reparto de puntos de diseño lo haces tú siempre.
+
 ## Garantía de tokens
 El bot **solo** puede enviar dos peticiones: iniciar sesión y entrenar. Cualquier otra (curar, tienda,
 compras…) se bloquea en el código antes de salir. Además compara tus tokens antes y después de cada

@@ -19,7 +19,9 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 ALLOWED_POST = re.compile(
     r"^/index\.php\?action=send&addon=igp&type=(train&focus=(drivers|pitcrew)&jsReply=train|login&jsReply=login)&ajax=1$")
-FORBIDDEN = re.compile(r"type=shop|item=heal|heal|token|pack=|buy|purchase|iap", re.I)
+# Bloqueado SIEMPRE: tienda/curas/compras y cualquier cambio de diseño, investigación, reglaje o estrategia.
+# El bot solo puede iniciar sesión y entrenar; el diseño y la investigación los gestiona el manager a mano.
+FORBIDDEN = re.compile(r"type=shop|item=heal|heal|token|pack=|buy|purchase|iap|type=(design|research|car|setup|strategy|saveAll|upgrade|repair|sponsor|transfer)", re.I)
 FIREUP = "/index.php?action=fireUp&addon=igp&ajax=1&jsReply=fireUp&uwv=false"
 LOGIN_URL = "/index.php?action=send&addon=igp&type=login&jsReply=login&ajax=1"
 
