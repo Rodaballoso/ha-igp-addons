@@ -126,7 +126,8 @@ class IGP:
                      f"claves={sorted(k for k in r if k not in ('csrf', 'units'))[:12]} vars={len(r.get('vars') or {})}")
         log.info("Login: %s", " · ".join(steps))
         if not self.is_logged(r):
-            err = resp.get("errorList") or resp.get("error") or resp.get("message") if isinstance(resp, dict) else None
+            st = resp.get("status") if isinstance(resp, dict) else None
+            err = (st.get("errorList") or st.get("fieldErrors")) if isinstance(st, dict) else None
             detail = re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", str(err))).strip() if err else " · ".join(steps)
             raise AuthError(f"Login fallido: {detail}")
         log.info("Login correcto")
