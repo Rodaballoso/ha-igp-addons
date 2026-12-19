@@ -325,7 +325,8 @@ class Bot:
             resp_info = (f"HTTP {resp.get('_status')} · claves {sorted(k for k in resp if k not in ('csrf', '_raw'))[:10]}"
                          + (f" · status {re.sub('<[^>]+>', ' ', str(st))[:160]}" if st else "")
                          + (f" · raw {resp['_raw'][:120]!r}" if resp.get('_raw') else ""))
-            log.info("Respuesta entrenamiento %s: %s", gtype, resp_info)
+            safe = {k: v for k, v in resp.items() if k not in ("csrf", "_raw")} if isinstance(resp, dict) else resp
+            log.info("Respuesta entrenamiento %s: %s · cuerpo %s", gtype, resp_info, json.dumps(safe, ensure_ascii=False)[:600])
             post = self.igp.fetch("p=training", retries=6)
             tok_after = int(post.get("_tokens", -1)) if self.igp.is_logged(post) else -1
             if tok_after < 0:
