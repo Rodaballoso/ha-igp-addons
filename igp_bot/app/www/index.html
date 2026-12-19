@@ -25,7 +25,7 @@ main{padding:16px;display:grid;gap:14px;grid-template-columns:repeat(12,1fr);max
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:500;font-size:12px}
 tr.best td{background:rgba(60,207,122,.08)}tr.mine td{background:rgba(241,193,3,.08)}
 .tyre{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:10px;font-weight:700;border:3px solid;margin-right:2px;background:#111}
-.t-SS{border-color:#c0392b}.t-S{border-color:#ff4d4d}.t-M{border-color:#ffd400}.t-H{border-color:#e8e8e8}.t-I{border-color:#2ecc71}.t-W{border-color:#3498db}
+.t-SS{border-color:#e53935}.t-S{border-color:#ffd400}.t-M{border-color:#f2f2f2}.t-H{border-color:#ff8c1a}.t-I{border-color:#2ecc71}.t-W{border-color:#1f4fbf}
 .alert{padding:8px 10px;border-radius:8px;margin-bottom:6px;border-left:3px solid var(--blue);background:#1b2030}.alert.warn{border-color:var(--warn)}.alert.lock{border-color:var(--bad)}
 button{background:#232835;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer}button:hover{border-color:var(--acc)}
 button.pri{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}button.danger{border-color:var(--bad);color:var(--bad)}
@@ -48,6 +48,9 @@ nav.tabs{display:flex;gap:6px;padding:10px 16px 0;max-width:1400px;margin:auto;o
 .chip{padding:3px 9px;font-size:12px;border-radius:99px}.chip.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
 .skt td,.skt th{padding:4px 6px;white-space:nowrap}.skt .sel{background:rgba(74,163,255,.08)}.skt tr.grp td{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px;padding-top:8px}
 code{background:#232835;padding:1px 5px;border-radius:4px}
+.plg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.lbl{font-size:12px;color:var(--mut);margin-bottom:4px}
+select,input{background:#1b1f28;color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:5px 7px;font:inherit;font-size:13px}input.mini{width:58px}
+.tram{background:#1b1f28;border-radius:10px;padding:8px;display:grid;gap:5px;min-width:120px}.tram input{width:100%}
 </style>
 </head>
 <body>
@@ -96,6 +99,7 @@ code{background:#232835;padding:1px 5px;border-radius:4px}
   <section class="card c6" id="gEff" data-tab="entreno"></section>
   <section class="card c6" id="gCrew" data-tab="entreno"></section>
   <section class="card" id="gResults" data-tab="carreras"></section>
+  <section class="card" id="gPlanner" data-tab="carreras"></section>
   <section class="card c7" id="gTyres" data-tab="carreras"></section>
   <section class="card c5" id="gPodium" data-tab="carreras"></section>
   <section class="card c8" id="gDesign" data-tab="equipo"></section>
@@ -107,6 +111,10 @@ code{background:#232835;padding:1px 5px;border-radius:4px}
 let S=null;
 // ════════════ GRÁFICAS v1.1 ════════════
 const C1='#338ced',C2='#e76624',C3='#00a888',C4='#d28e05',CG='#5b6478';
+const TC={SS:'#e53935',S:'#ffd400',M:'#f2f2f2',H:'#ff8c1a',I:'#2ecc71',W:'#1f4fbf'};
+const TN={SS:'Superblando',S:'Blando',M:'Medio',H:'Duro',I:'Intermedio',W:'Lluvia'};
+const tyreLegend=cs=>cs.map(c=>`<span><i style="background:${TC[c]}"></i>${c} ${TN[c]}</span>`).join('');
+function profSeries(prof,dash,tag){const out=[];let cur=null;(prof||[]).forEach(p=>{if(!cur||cur.c!==p.c){cur={c:p.c,name:`${tag} ${p.c}`,color:TC[p.c]||'#888',dash,pts:[]};out.push(cur)}cur.pts.push([p.lap,p.tyre,`${p.c} · ${nf(p.fuel,1)} L`])});return out}
 const tip=(()=>{let t;return{show(x,y,html){if(!t){t=document.createElement('div');t.className='vtip';document.body.appendChild(t)}t.innerHTML=html;t.style.display='block';const w=t.offsetWidth;t.style.left=Math.min(innerWidth-w-8,x+14)+'px';t.style.top=(y+14)+'px'},hide(){if(t)t.style.display='none'}}})();
 const fmtD=ts=>new Date(ts*1000).toLocaleDateString('es-ES',{day:'2-digit',month:'short'});
 const fmtDT=ts=>new Date(ts*1000).toLocaleString('es-ES',{weekday:'short',hour:'2-digit',minute:'2-digit'});
@@ -140,7 +148,7 @@ function lineChart(o){
       const rows=o.series.map(s=>{let best=null;s.pts.forEach(p=>{if(p[1]!=null&&(!best||Math.abs(p[0]-vx)<Math.abs(best[0]-vx)))best=p});return best?{s,p:best}:null}).filter(Boolean);
       if(!rows.length)return;tip.show(e.clientX,e.clientY,`<b>${esc((o.tipX||o.xFmt||fmtDT)(rows[0].p[0]))}</b>`+rows.map(r=>`<div><i style="background:${r.s.color}"></i>${esc(r.s.name)}: <b>${(o.yFmt||nf)(r.p[1])}</b>${r.p[2]?` <span class="mut">${esc(r.p[2])}</span>`:''}</div>`).join(''))};
     svg.onmouseleave=()=>{cross.style.display='none';tip.hide()}},0);
-  const leg=o.series.length>1?`<div class="legend">${o.series.map(s=>`<span><i style="background:${s.color}${s.dash?';opacity:.6':''}"></i>${esc(s.name)}</span>`).join('')}${(o.legendExtra||'')}</div>`:(o.legendExtra?`<div class="legend">${o.legendExtra}</div>`:'');
+  const leg=o.noLegend?(o.legendExtra?`<div class="legend">${o.legendExtra}</div>`:''):o.series.length>1?`<div class="legend">${o.series.map(s=>`<span><i style="background:${s.color}${s.dash?';opacity:.6':''}"></i>${esc(s.name)}</span>`).join('')}${(o.legendExtra||'')}</div>`:(o.legendExtra?`<div class="legend">${o.legendExtra}</div>`:'');
   return leg+`<svg id="${id}" viewBox="0 0 ${W} ${H}" width="100%" class="chart">${g}<line class="cross" y1="${T}" y2="${H-B}" stroke="#8b93a7" style="display:none"/></svg>`;
 }
 /* Barras horizontales: items [{label,value,color,max,note,tick}] */
@@ -229,7 +237,7 @@ function renderDesign(s){const el=$('gDesign');const d=s.car?.design;if(!d){el.i
   (ch.length>1?`<div class="small mut" style="margin-top:8px">Diseño total por carrera</div>`+lineChart({h:120,series:[{name:'Tu diseño',color:C1,dots:true,pts:ch.map(x=>[x.ts,Object.values(x.mine).reduce((a,b)=>a+(b||0),0)])},{name:'Suma de máximos',color:'#8b93a7',dash:'4 3',pts:ch.map(x=>[x.ts,Object.values(x.max).reduce((a,b)=>a+(b||0),0)])}]}):'')}
 
 /* 8 · Desgaste de neumáticos */
-function renderTyres(){const el=$('gTyres');const tc=S.tyreCurves||{};const order=['SS','S','M','H'],cols={SS:C2,S:C4,M:C1,H:C3};
+function renderTyres(){const el=$('gTyres');const tc=S.tyreCurves||{};const order=['SS','S','M','H'],cols=TC;
   const series=order.filter(c=>tc[c]&&tc[c].pts.length>1).map(c=>({name:`${c} (${tc[c].n})`,color:cols[c],pts:[[0,100],...tc[c].pts.map((v,i)=>[i+1,v])]}));
   const pr=(S.reports||[]).filter(r=>r.pred&&r.stints?.length).slice(0,3);
   el.innerHTML=`<h2>Desgaste real de neumáticos · tus tramos</h2><div class="small mut">Neumático restante por vuelta del tramo (media de tus carreras; entre paréntesis, nº de tramos)</div>`+
@@ -310,7 +318,50 @@ function renderPodium(){const el=$('gPodium');const st=S.strategy;
   <div class="small mut">${t.length?`${nf(t.length,3)} km · `:''}${t.stints} tramos y ${t.laps} vueltas limpias analizadas (tuyas y del top 5)${st.winStops!=null?` · el ganador suele parar <b>${st.winStops}</b> ${st.winStops===1?'vez':'veces'}`:''}</div>`+
   (pod.length?`<table class="small" style="margin-top:6px"><tr><th>Carrera</th><th>Pos.</th><th>Piloto</th><th>Estrategia</th></tr>${pod.map(x=>`<tr class="${x.mine?'mine':''}"><td class="mut">${esc(String(x.raceId).slice(-4))}</td><td>${x.pos}º</td><td>${esc(x.driver)}</td><td>${esc(x.plan)}</td></tr>`).join('')}</table>`:empty('Sin carreras anteriores en este circuito.'))}
 
-function renderCharts(s){renderSkillFc(s);renderCarPlan(s);renderPodium();renderHealth(s);renderUtil();renderSkills();renderEff();renderCrewSm(s);renderResults();renderDesign(s);renderTyres();renderFinance(s)}
+
+/* ════ Planificador interactivo ════ */
+const PL=(()=>{try{return JSON.parse(localStorage.getItem('igpPlanner')||'null')}catch(e){return null}})()||{n:0,stops:'auto',seq:[],laps:[],minEnd:{},pref:'',prefMode:'prefer',allowed:['SS','S','M','H'],live:false,lap:'',c:'M',tyre:'',fuel:''};
+let PLRES=null,PLSEL=0;
+function plSave(){try{localStorage.setItem('igpPlanner',JSON.stringify(PL))}catch(e){}}
+function plSet(k,v,i){if(i!=null){PL[k][i]=v}else PL[k]=v;plSave();if(['n','live'].includes(k))renderPlanner()}
+function plMin(c,v){PL.minEnd[c]=v;plSave()}
+function plAllowed(c,on){PL.allowed=on?[...new Set([...PL.allowed,c])]:PL.allowed.filter(x=>x!==c);plSave()}
+async function plRun(){const cons={allowed:PL.allowed,minEnd:Object.fromEntries(Object.entries(PL.minEnd).filter(([k,v])=>v!==''&&v!=null).map(([k,v])=>[k,+v]))};
+  if(+PL.n>0){cons.seq=Array.from({length:+PL.n},(_,i)=>PL.seq[i]||null);cons.lapsFixed=Array.from({length:+PL.n},(_,i)=>PL.laps[i]?+PL.laps[i]:null)}else if(PL.stops!=='auto')cons.stops=+PL.stops;
+  if(PL.pref){cons.prefStart=PL.pref;cons.prefMode=PL.prefMode}
+  if(PL.live&&PL.lap!==''){cons.start={lap:+PL.lap,c:PL.c,tyre:+PL.tyre||100,fuel:PL.fuel===''?null:+PL.fuel}}
+  $('plOut').innerHTML='<span class="mut">Calculando…</span>';
+  try{const r=await fetch('api/strategy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cons)});PLRES=await r.json();PLSEL=0;renderPlOut()}catch(e){$('plOut').innerHTML='<div class="alert warn">Error al calcular</div>'}}
+function renderPlOut(){const r=PLRES;const el=$('plOut');if(!r)return;
+  if(r.error){el.innerHTML=`<div class="alert warn">${esc(r.error)}</div>`;return}
+  if(!r.plans.length){el.innerHTML=`<div class="alert warn">Ninguna estrategia cumple esas condiciones. ${(r.diag?.messages||[]).map(esc).join(' ')}</div>`;return}
+  const p=r.plans[PLSEL]||r.plans[0];
+  el.innerHTML=`<div class="grid2"><div><table><tr><th>Plan</th><th>Paradas</th><th>Pérdida</th><th>Al final (mín.)</th></tr>${r.plans.map((x,i)=>`<tr class="${i===PLSEL?'best':''}" style="cursor:pointer" onclick="PLSEL=${i};renderPlOut()"><td>${x.stints.map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')}${x.penalty?' <span class="pill" title="No empieza con el preferido">−pref.</span>':''}${x.fuelShort?` <span class="pill" style="color:var(--bad)">faltan ${nf(x.fuelShort,1)} L</span>`:''}</td><td>${x.stops}</td><td class="num">+${nf(x.gap,1)} s</td><td class="num small">${x.stints.map(s=>`${s.end}%<span class="mut">(${s.min})</span>`).join(' / ')}</td></tr>`).join('')}</table>
+   <div class="small mut" style="margin-top:6px">Pulsa un plan para verlo en la gráfica. Paradas probadas: ${(r.plans[0].stopsRange||[]).join(', ')}.</div></div>
+   <div>${lineChart({h:220,series:profSeries(p.profile,null,'Plan'),yMin:0,yMax:100,yTicks:[0,r.minEnd,100],yFmt:v=>nf(v,0)+'%',xFmt:v=>'v'+nf(v,0),tipX:v=>'Vuelta '+nf(v,0),noLegend:true,
+     legendExtra:tyreLegend([...new Set(p.stints.map(s=>s.c))]),bands:[{pts:[[p.profile[0]?.lap||1,r.minEnd],[r.laps,r.minEnd]],base:0,color:'#ff5a5f',op:.14}]})}</div></div>`}
+function renderPlanner(){const el=$('gPlanner');if(!el)return;const st=S.strategy;
+  const opt=(arr,v,lab)=>arr.map(x=>`<option value="${x}" ${String(x)===String(v)?'selected':''}>${lab?lab(x):x}</option>`).join('');
+  const comp=['SS','S','M','H','I','W'];const n=+PL.n||0;
+  const tramos=n?Array.from({length:n},(_,i)=>`<div class="tram"><div class="small mut">Tramo ${i+1}${i===0&&PL.live?' (actual)':''}</div><select onchange="plSet('seq',this.value||null,${i})" ${i===0&&PL.live?'disabled':''}><option value="">Libre</option>${opt(comp,PL.seq[i]||'',c=>c+' '+TN[c])}</select><input type="number" min="1" placeholder="vueltas" value="${PL.laps[i]||''}" onchange="plSet('laps',this.value,${i})"></div>`).join(''):'<span class="small mut">Sin tramos fijos: el bot elige compuestos y paradas.</span>';
+  el.innerHTML=`<h2>Planificador interactivo ${st?'· '+esc(st.race):''} <span class="pill">tú decides, el bot calcula</span></h2>
+  ${!st?'<div class="alert">El modelo del circuito se activa en la ventana previa a la carrera. Puedes preparar las condiciones ya.</div>':''}
+  <div class="plg">
+   <div><div class="lbl">Tramos fijados</div><select onchange="plSet('n',this.value)">${opt([0,1,2,3,4,5,6,7,8],n,x=>x?x+' tramos':'Ninguno')}</select>
+     <div class="lbl" style="margin-top:8px">Paradas (si no fijas tramos)</div><select onchange="plSet('stops',this.value)" ${n?'disabled':''}>${opt(['auto',0,1,2,3,4,5,6,7,8],PL.stops,x=>x==='auto'?'Automático':x)}</select></div>
+   <div><div class="lbl">Empezar con</div><select onchange="plSet('pref',this.value)"><option value="">Indiferente</option>${opt(['SS','S','M','H'],PL.pref,c=>c+' '+TN[c])}</select>
+     <select onchange="plSet('prefMode',this.value)" style="margin-top:6px">${opt(['prefer','force'],PL.prefMode,x=>x==='prefer'?'Preferiblemente':'Obligatorio')}</select></div>
+   <div><div class="lbl">Compuestos permitidos</div><div class="row" style="gap:8px">${['SS','S','M','H','I','W'].map(c=>`<label class="small">${tyre(c)}<input type="checkbox" ${PL.allowed.includes(c)?'checked':''} onchange="plAllowed('${c}',this.checked)"></label>`).join('')}</div></div>
+   <div><div class="lbl">No bajar de (% por compuesto)</div><div class="row" style="gap:6px">${comp.map(c=>`<label class="small">${tyre(c)}<input class="mini" type="number" min="0" max="95" placeholder="${S.config.min_tyre_end}" value="${PL.minEnd[c]??''}" onchange="plMin('${c}',this.value)"></label>`).join('')}</div></div>
+  </div>
+  <div class="row" style="gap:8px;margin:10px 0">${tramos}</div>
+  <div class="row" style="gap:10px;align-items:center;margin-bottom:10px"><label class="small"><input type="checkbox" ${PL.live?'checked':''} onchange="plSet('live',this.checked)"> <b>Modo carrera</b>: recalcular desde la situación actual</label>
+   ${PL.live?`<span class="small">vuelta <input class="mini" type="number" min="0" value="${PL.lap}" onchange="plSet('lap',this.value)"></span><span class="small">neumático <select onchange="plSet('c',this.value)">${opt(comp,PL.c)}</select></span><span class="small">al <input class="mini" type="number" min="0" max="100" value="${PL.tyre}" onchange="plSet('tyre',this.value)">%</span><span class="small">combustible <input class="mini" type="number" min="0" value="${PL.fuel}" onchange="plSet('fuel',this.value)"> L</span>`:''}
+   <button class="pri" onclick="plRun()">Calcular</button></div>
+  <div id="plOut">${PLRES?'':'<span class="mut small">Ajusta las condiciones y pulsa Calcular.</span>'}</div>`;
+  if(PLRES)renderPlOut()}
+
+function renderCharts(s){if(!document.activeElement||!document.getElementById('gPlanner')?.contains(document.activeElement))renderPlanner();renderSkillFc(s);renderCarPlan(s);renderPodium();renderHealth(s);renderUtil();renderSkills();renderEff();renderCrewSm(s);renderResults();renderDesign(s);renderTyres();renderFinance(s)}
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -377,8 +428,9 @@ function renderStrategy(){const st=S.strategy;
   if(!st){$('strategy').innerHTML='<h2>Estrategia</h2><span class="mut">Se calcula en las 48 h previas a la carrera.</span>';return}
   const t=st.tuya||{};const m=st.model||{};const fu=st.fuel||{};const src=c=>m.src?.[c]||'';
   const prof=(p,name,color,dash)=>({name,color,dash,pts:(p||[]).map(x=>[x.lap,x.tyre,x.c])});
-  $('strategy').innerHTML=`<h2>Estrategia · ${esc(st.race)} <span class="pill">${st.practice?'con datos de práctica':'modelo aprendido'}</span></h2>
+  $('strategy').innerHTML=`<h2>Estrategia · ${esc(st.race)} <span class="pill">${st.practice?'con datos de práctica':'modelo aprendido'}</span> <span class="pill">mínimo ${S.config.min_tyre_end}%</span></h2>
   <table><tr><th>Plan</th><th>Paradas</th><th>Pérdida</th><th>Neumático al final</th></tr>
+  ${!(st.plans||[]).length?`<tr><td colspan="4"><div class="alert warn">No hay estrategia que respete el mínimo de ${S.config.min_tyre_end}%. ${(st.diag?.messages||[]).map(esc).join(' ')}</div></td></tr>`:''}
   ${(st.plans||[]).map((p,i)=>`<tr class="${i?'':'best'}"><td>${p.stints.map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')}</td><td>${p.stops}</td><td class="num">+${p.gap.toFixed(1)} s</td><td class="num small">${p.stints.map(s=>s.end+'%').join(' / ')}</td></tr>`).join('')}
   <tr class="mine"><td>${(t.stints||[]).map(s=>tyre(s.c)+'<span class="num">'+s.n+'</span>').join(' → ')} <span class="small mut">(la tuya)</span></td><td>${Math.max(0,(t.stints||[]).length-1)}</td><td class="num">${t.vsBest!=null?'+'+t.vsBest.toFixed(1)+' s':'—'}</td><td class="num small">${(t.stints||[]).map(s=>`<span style="color:${s.end!=null&&s.end<10?'var(--bad)':'inherit'}">${s.end??'?'}%</span>`).join(' / ')}</td></tr></table>
   ${(t.issues||[]).length?`<div class="alert warn" style="margin-top:8px">⚠️ ${t.issues.map(esc).join('<br>⚠️ ')}</div>`:'<div class="small" style="margin-top:8px;color:var(--ok)">Tu estrategia es válida.</div>'}
@@ -389,8 +441,9 @@ function renderStrategy(){const st=S.strategy;
    <table class="small"><tr><th></th><th>1.ª vuelta</th><th>Vida</th><th>Ritmo</th><th>Fuente</th></tr>${['SS','S','M','H'].map(c=>`<tr><td>${tyre(c)}</td><td class="num">${nf(m.wear?.[c],1)}%</td><td class="num">${m.maxLaps?.[c]??'—'} v</td><td class="num">${m.delta?.[c]>0?'+':''}${nf(m.delta?.[c],2)} s</td><td class="mut">${esc(src(c))}</td></tr>`).join('')}</table>
    <div class="small mut">Cada 10% de desgaste cuesta ${nf(m.kWear*10,2)} s/v · cada 10 L de combustible ${nf(m.kFuel*10,2)} s/v (${esc(m.regSrc)}) · parada ${nf(m.pitLoss,1)} s (${esc(m.pitSrc||'')}) · ritmo ${esc(t.push||'—')}</div>
   </div><div><div class="small mut">Neumático restante vuelta a vuelta</div>`+
-   lineChart({h:200,series:[prof(st.bestProfile,'Mejor plan',C1),prof(st.mineProfile,'La tuya',C2,'5 4')],yMin:0,yMax:100,yTicks:[0,50,100],yFmt:v=>nf(v,0)+'%',xFmt:v=>'v'+nf(v,0),tipX:v=>'Vuelta '+nf(v,0),
-     bands:[{pts:[[1,S.config.min_tyre_end],[st.laps,S.config.min_tyre_end]],base:0,color:'#ff5a5f',op:.12}]})+`</div></div>`}
+   lineChart({h:210,series:[...profSeries(st.bestProfile,null,'Mejor'),...profSeries(st.mineProfile,'5 4','Tuya')],yMin:0,yMax:100,yTicks:[0,S.config.min_tyre_end,100],yFmt:v=>nf(v,0)+'%',xFmt:v=>'v'+nf(v,0),tipX:v=>'Vuelta '+nf(v,0),noLegend:true,
+     legendExtra:tyreLegend(['SS','S','M','H'])+'<span class="mut">— mejor plan · - - la tuya · zona roja = por debajo de tu mínimo</span>',
+     bands:[{pts:[[1,S.config.min_tyre_end],[st.laps,S.config.min_tyre_end]],base:0,color:'#ff5a5f',op:.14}]})+`</div></div>`}
 function renderAlerts(){const a=S.alerts||[];$('alerts').innerHTML=`<h2>Avisos <span class="pill">${a.length}</span></h2>`+(a.map(x=>`<div class="alert ${esc(x.level)}">${esc(x.msg)}</div>`).join('')||'<span class="mut">Todo en orden.</span>')}
 function renderReport(){const rs=S.reports||[];if(!rs.length){$('report').innerHTML='<h2>Último informe</h2><span class="mut">Aparecerá tras la próxima carrera.</span>';return}
   const r=rs[0];

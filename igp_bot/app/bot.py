@@ -244,7 +244,7 @@ def parse_detail(html):
         lap = num(td[0]) if td else None
         if lap is None or cur is None or len(td) < 7:
             continue
-        L = {"lap": int(lap), "t": secs(td[1]), "tyre": num(td[5]), "fuel": num(td[6])}
+        L = {"lap": int(lap), "t": secs(td[1]), "tyre": num(td[5]), "fuel": num(td[6]), "age": len(cur["laps"]) + 1}
         laps.append(L)
         cur["laps"].append(L)
     ins, outs = set(pit_laps), {l + 1 for l in pit_laps}
@@ -255,20 +255,22 @@ def parse_detail(html):
     pit_loss = [x for x in pit_loss if math.isfinite(x) and 0 < x < 60]
     st = []
     for s in stints:
-        if not s["laps"] or s["laps"][-1]["tyre"] is None:
+        if not s["laps"]:
             continue
         n, last = len(s["laps"]), s["laps"][-1]["tyre"]
         pace = median([l["t"] for l in s["laps"] if l in clean])
         tyres = [l["tyre"] for l in s["laps"] if l["tyre"] is not None]
-        st.append({"c": s["c"], "n": n, "wear": (100 - last) / n, "endTyre": last, "pace": fin(pace),
-                   "delta": fin(pace - base), "tyres": tyres, "decline": wear_decline(tyres)})
+        known = last is not None and len(tyres) == n
+        st.append({"c": s["c"], "n": n, "wear": (100 - last) / n if known else None, "endTyre": last if known else None,
+                   "pace": fin(pace), "delta": fin(pace - base), "tyres": tyres if known else [],
+                   "decline": wear_decline(tyres) if known else None})
     fuel_d = [a["fuel"] - b["fuel"] for a, b in zip(laps, laps[1:])
               if a["fuel"] is not None and b["fuel"] is not None and 0 < a["fuel"] - b["fuel"] < 12]
     clean_laps = []
     for s in stints:
         for l in s["laps"]:
             if l in clean and s["c"] in ("SS", "S", "M", "H"):
-                clean_laps.append({"c": s["c"], "t": l["t"], "tyre": l["tyre"], "fuel": l["fuel"]})
+                clean_laps.append({"c": s["c"], "t": l["t"], "tyre": l["tyre"], "fuel": l["fuel"], "age": l["age"], "lap": l["lap"]})
     return {"stints": st, "pitLoss": pit_loss, "base": fin(base), "fuelPerLap": fin(median(fuel_d)) if fuel_d else None,
             "startFuel": laps[0]["fuel"] + (fuel_d[0] if fuel_d else 0) if laps and laps[0]["fuel"] is not None else None,
             "cleanLaps": clean_laps}
@@ -512,6 +514,22 @@ class Bot:
             u = self.s["util"].setdefault(day, {"spent": 0.0, "wasted": 0.0, "crewSpent": 0.0})
             u["crewSpent" if gtype == "pitcrew" else "spent"] += spent
         self.s["gains"] = self.s["gains"][-3000:]
+
+    def custom_strategy(self, cons):
+        """Planificador interactivo: recalcula con las restricciones del usuario (no toca nada del juego)."""
+        ctx = getattr(self, "_ctx", None)
+        if not ctx:
+            return {"error": "La estrategia aún no está calculada (se calcula en la ventana previa a la carrera)."}
+        try:
+            plans = ST.optimise(ctx["tm"], ctx["laps"], ctx["need_two"], self.o["min_tyre_end"], self.o["max_stops"],
+                                ctx["fpl"], ctx["margin"], cons or {})
+        except Exception as e:
+            log.exception("planificador")
+            return {"error": str(e)}
+        return {"race": ctx["race"], "laps": ctx["laps"], "plans": plans[:8], "cons": cons,
+                "fuelPerLap": ctx["fpl"], "minEnd": self.o["min_tyre_end"],
+                "diag": ST.diagnose(ctx["tm"], ctx["laps"] - int((cons or {}).get("start", {}).get("lap", 0) or 0),
+                                    self.o["min_tyre_end"], cons) if not plans else None}
 
     def attr_list(self, key):
         return [x.strip() for x in str(self.o.get(key, "")).split(",") if x.strip() in ATTRS]
@@ -799,7 +817,7 @@ class Bot:
             "tw": tw, "ts": time.time(),
             "stints": [{"c": s["c"], "wear": s["wear"], "delta": s["delta"], "n": s["n"], "decline": s.get("decline"),
                         "tyres": s.get("tyres") if d is a["myDetail"] else None}
-                       for d in src for s in d["stints"] if s["c"] in DRY and s["n"] >= 3 and s["wear"] > 0],
+                       for d in src for s in d["stints"] if s["c"] in DRY and s["n"] >= 3 and s.get("wear") and s["wear"] > 0],
             "pitLoss": [x for d in src for x in d["pitLoss"]]}
         keep = sorted(self.s["learn"], key=lambda k: -self.s["learn"][k]["ts"])[:60]
         self.s["learn"] = {k: self.s["learn"][k] for k in keep}
@@ -887,10 +905,11 @@ class Bot:
         for x in ([{**a["me"], "detail": a.get("myDetail"), "mine": True}] if a.get("me") and a.get("myDetail") else []) + \
                  [{**t, "mine": False} for t in a.get("top", []) if not t.get("mine")]:
             d = x.get("detail") or {}
-            if not d.get("stints"):
+            if not d.get("stints") or not [s for s in d["stints"] if s["c"]]:
                 continue
             drivers.append({"pos": x["pos"], "driver": x["driver"], "team": x.get("team"), "mine": x["mine"], "pits": x.get("pits"),
                             "stints": [{"c": s["c"], "n": s["n"], "tyres": s.get("tyres") or []} for s in d["stints"]],
+                            "laps_total": sum(s["n"] for s in d["stints"]),
                             "pitLoss": d.get("pitLoss", []), "fuelPerLap": d.get("fuelPerLap"),
                             "laps": d.get("cleanLaps", [])[:80]})
         mine = next((d for d in drivers if d["mine"]), None)
@@ -983,6 +1002,7 @@ class Bot:
         fpl = max(fpl_pred, tm.fuel_track or 0) or fpl_pred or 2.0
         margin = fpl * self.o["fuel_margin_laps"]
         need_two = str(rules.get("two_tyres")) == "1"
+        self._ctx = {"tm": tm, "laps": laps, "need_two": need_two, "fpl": fpl, "margin": margin, "race": txt(v.get("raceName"))}
         plans = ST.optimise(tm, laps, need_two, self.o["min_tyre_end"], self.o["max_stops"], fpl, margin)
         fl = str(v.get("d1FuelOrLaps", ""))
         pits = int(num(v.get("d1Pits")) or 0)
@@ -1026,7 +1046,9 @@ class Bot:
                 "fuel": {"predGame": fpl_pred, "learned": round(tm.fuel_track, 3) if tm.fuel_track else None, "nLearned": tm.nfuel,
                          "used": round(fpl, 3), "margin": round(margin, 1), "need": round(fuel_need, 1),
                          "perKm": round(fpl / td["length"], 3) if td.get("length") else None},
-                "plans": [{k: x[k] for k in ("stops", "stints", "gap", "label", "minEnd")} for x in plans],
+                "plans": [{k: x[k] for k in ("stops", "stints", "gap", "label", "minEnd", "profile")} for x in plans],
+                "typStint": tm.typ_stint, "stopsTried": plans[0]["stopsRange"] if plans else None,
+                "diag": ST.diagnose(tm, laps, self.o["min_tyre_end"]) if not plans else None,
                 "bestProfile": best["profile"] if best else [], "mineProfile": mine_prof,
                 "fuelNeeded": round(fuel_need, 1), "fuelPerLap": round(fpl, 2),
                 "podium": podium[:15], "winStops": med_int(win_stops),

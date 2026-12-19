@@ -4,8 +4,9 @@ import statistics
 from itertools import combinations_with_replacement
 
 DRY = ["SS", "S", "M", "H"]
-DEF = {"w1": {"SS": 9.5, "S": 7.8, "M": 6.2, "H": 5.2}, "decline": 0.01,
-       "delta": {"SS": -0.8, "S": -0.4, "M": 0.0, "H": 0.4}, "kWear": 0.02, "kFuel": 0.03, "pitLoss": 20.0}
+ALL = DRY + ["I", "W"]
+DEF = {"w1": {"SS": 9.5, "S": 7.8, "M": 6.2, "H": 5.2, "I": 5.0, "W": 4.0}, "decline": 0.01,
+       "delta": {"SS": -0.8, "S": -0.4, "M": 0.0, "H": 0.4, "I": 3.0, "W": 5.0}, "kWear": 0.02, "kFuel": 0.03, "pitLoss": 20.0}
 
 
 def med(a):
@@ -39,7 +40,7 @@ def _fit(X, y):
     return _solve(A, bb)
 
 
-def lap_regression(races):
+def lap_regression(races, fill=None):
     """Tiempo de vuelta (respecto a la mediana de su carrera) ~ compuesto + desgaste + combustible.
     Si un coeficiente físico sale imposible, se fija al valor por defecto y se reajusta el resto."""
     rows = []
@@ -49,8 +50,17 @@ def lap_regression(races):
             continue
         m = med(ts)
         for l in laps:
-            if l["c"] not in DRY or l["tyre"] is None or l["fuel"] is None:
+            if l["c"] not in DRY:
                 continue
+            if l.get("tyre") is None or l.get("fuel") is None:
+                if not fill or not l.get("age") or not l.get("lap"):
+                    continue
+                l = dict(l)
+                if l.get("tyre") is None:
+                    w1 = fill["w1"].get(l["c"], DEF["w1"][l["c"]])
+                    l["tyre"] = max(0.0, 100 - w1 * l["age"])
+                if l.get("fuel") is None:
+                    l["fuel"] = max(0.0, (fill["laps"] - l["lap"] + 1) * fill["fpl"])
             dev = l["t"] - m
             if abs(dev) <= 6:                # fuera vueltas anómalas (tráfico, incidentes)
                 rows.append((l["c"], 100 - l["tyre"], l["fuel"], dev))
@@ -126,8 +136,10 @@ class TrackModel:
     def _build(self):
         stints = [s for r in self.t.get("races", {}).values() for d in r.get("drivers", []) for s in d.get("stints", [])]
         self.w1, self.decline, self.nw = {}, {}, {}
-        for c in DRY:
-            ws = [wear_from_stint(s["tyres"]) for s in stints if s["c"] == c]
+        self.typ_stint = {c: med([s["n"] for s in stints if s["c"] == c]) for c in ALL}
+        self.typ_stint = {c: v for c, v in self.typ_stint.items() if v}
+        for c in ALL:
+            ws = [wear_from_stint(s["tyres"]) for s in stints if s["c"] == c and s.get("tyres")]
             ws = [w for w in ws if w]
             g = self.g.get("w1", {}).get(c)
             gdec = self.g.get("decline", {}).get(c, DEF["decline"])
@@ -154,14 +166,16 @@ class TrackModel:
         self.src["pit"] = f"circuito ({len(pl)})" if len(pl) >= 2 else "global"
         # ritmo: regresión local si hay datos, si no global
         laps = [d["laps"] for r in self.t.get("races", {}).values() for d in r.get("drivers", []) if d.get("laps")]
-        reg = lap_regression(laps)
+        nl = med([r.get("laps") for r in self.t.get("races", {}).values() if r.get("laps")]) or 50
+        reg = lap_regression(laps, {"w1": self.w1, "fpl": self.fuel_track or 1.6, "laps": nl})
         greg = self.g.get("reg") or {}
         self.reg_src = "circuito" if reg else ("global" if greg else "por defecto")
         reg = reg or greg or {}
-        self.delta = {c: (reg.get("delta", {}).get(c) if reg.get("present", {}).get(c, 0) >= 15 else None) for c in DRY}
-        for c in DRY:
+        self.delta = {c: (reg.get("delta", {}).get(c) if reg.get("present", {}).get(c, 0) >= 15 else None) for c in ALL}
+        for c in ALL:
             if self.delta[c] is None:
-                self.delta[c] = (greg.get("delta", {}) or {}).get(c, DEF["delta"][c]) if greg.get("present", {}).get(c, 0) >= 15 else DEF["delta"][c]
+                gd = (greg.get("delta", {}) or {}).get(c)
+                self.delta[c] = gd if gd is not None and greg.get("present", {}).get(c, 0) >= 15 else DEF["delta"][c]
         self.k_wear = reg.get("kWear") if reg.get("kWear") is not None else (greg.get("kWear") if greg.get("kWear") is not None else DEF["kWear"])
         self.k_fuel = reg.get("kFuel") if reg.get("kFuel") is not None else (greg.get("kFuel") if greg.get("kFuel") is not None else DEF["kFuel"])
         self.nlaps = reg.get("n", 0)
@@ -176,14 +190,22 @@ class TrackModel:
             n += 1
         return n
 
-    def simulate(self, stints, laps_total, fuel_per_lap, fuel_margin):
+    def age_for(self, c, tyre_pct):
+        """Vueltas equivalentes de uso para un neumático que está al tyre_pct %."""
+        n = 0.0
+        while n < 150 and self.tyre_after(c, n + 0.1) > tyre_pct:
+            n += 0.1
+        return n
+
+    def simulate(self, stints, laps_total, fuel_per_lap, fuel_margin, fuel_start=None, lap0=0):
         """Tiempo relativo total + perfil vuelta a vuelta."""
-        fuel = laps_total * fuel_per_lap + fuel_margin
-        t, prof, lap = 0.0, [], 0
+        fuel = fuel_start if fuel_start is not None else laps_total * fuel_per_lap + fuel_margin
+        t, prof, lap = 0.0, [], lap0
         for i, s in enumerate(stints):
+            off = s.get("off", 0)
             for k in range(1, s["n"] + 1):
                 lap += 1
-                tyre = self.tyre_after(s["c"], k)
+                tyre = self.tyre_after(s["c"], off + k)
                 t += self.delta[s["c"]] + self.k_wear * (100 - tyre) + self.k_fuel * fuel
                 prof.append({"lap": lap, "c": s["c"], "tyre": round(tyre, 1), "fuel": round(fuel, 1)})
                 fuel -= fuel_per_lap
@@ -192,64 +214,164 @@ class TrackModel:
         return t, prof
 
 
-def optimise(model, laps, need_two, min_end, max_stops, fuel_per_lap, fuel_margin):
-    res = []
-    for stops in range(0, max_stops + 1):
-        for combo in combinations_with_replacement(DRY, stops + 1):
-            if need_two and len(set(combo)) < 2:
+def optimise(model, laps, need_two, min_end, max_stops, fuel_per_lap, fuel_margin, cons=None):
+    """Busca las mejores estrategias. cons (opcional, del planificador interactivo):
+    seq: [compuesto|None por tramo] · lapsFixed: [n|None] · minEnd: {c: %} · stops: n
+    prefStart: c · prefMode: 'prefer'|'force' · allowed: [c] · start: {lap, c, tyre, fuel} (modo carrera)."""
+    cons = cons or {}
+    me = {c: float(cons.get("minEnd", {}).get(c, min_end)) for c in ALL}
+    allowed = [c for c in (cons.get("allowed") or DRY) if c in ALL]
+    start = cons.get("start") or None
+    done = int(start.get("lap", 0)) if start else 0
+    remaining = laps - done
+    if remaining <= 0:
+        return []
+    off0, fuel0 = 0.0, None
+    if start and start.get("c") in ALL:
+        off0 = model.age_for(start["c"], float(start.get("tyre", 100)))
+        if start.get("fuel") not in (None, ""):
+            fuel0 = float(start["fuel"])
+
+    def cap(c, first=False):
+        n, off = 0, (off0 if first and start else 0)
+        while n < 150 and model.tyre_after(c, off + n + 1) >= me[c] and (1 - model.decline[c] * (off + n)) > 0.2:
+            n += 1
+        return n
+
+    seq = [c if c in ALL else None for c in (cons.get("seq") or [])] or None
+    if seq and all(c is None for c in seq):
+        seq = None            # todo «libre»: se trata como sin secuencia
+    fixed = cons.get("lapsFixed") or []
+    if seq:
+        stops_range = [len(seq) - 1]
+    elif cons.get("stops") not in (None, "", "auto"):
+        stops_range = [int(cons["stops"])]
+    else:
+        best_cap = max([cap(c) for c in allowed] or [0])
+        if best_cap < 1:
+            return []
+        s_min = max(0, math.ceil(remaining / best_cap) - 1)
+        stops_range = list(range(s_min, min(s_min + 3, 10) + 1))
+        if max_stops is not None:
+            stops_range = [x for x in stops_range if x <= max(max_stops, s_min)] or [s_min]
+
+    def combos_for(stops):
+        n = stops + 1
+        if seq or start:
+            base = (seq or []) + [None] * n
+            opts = []
+            for i in range(n):
+                if i == 0 and start and start.get("c") in ALL:
+                    opts.append([start["c"]])
+                elif base[i] in ALL:
+                    opts.append([base[i]])
+                else:
+                    opts.append(allowed)
+            # los huecos libres se rellenan con combinaciones (no permutaciones) ordenadas de duro a blando
+            free_idx = [i for i, o in enumerate(opts) if len(o) > 1]
+            out = []
+            for fill in combinations_with_replacement(allowed, len(free_idx)):
+                fill = sorted(fill, key=lambda c: -model.delta[c])
+                c = [o[0] if len(o) == 1 else None for o in opts]
+                for i, v in zip(free_idx, fill):
+                    c[i] = v
+                out.append(c)
+            return [(c, True) for c in out]
+        res = []
+        for combo in combinations_with_replacement(allowed, n):
+            orders = {tuple(sorted(combo, key=lambda c: -model.delta[c])), tuple(sorted(combo, key=lambda c: model.delta[c]))}
+            ps = cons.get("prefStart")
+            if ps in combo:
+                rest = list(combo); rest.remove(ps)
+                orders.add(tuple([ps] + sorted(rest, key=lambda c: -model.delta[c])))
+            res += [(list(o), False) for o in orders]
+        return res
+
+    results = []
+    for stops in stops_range:
+        for combo, fixed_order in combos_for(stops):
+            if need_two and len(set(combo)) < 2 and not (start and cons.get("twoDone", True)):
                 continue
-            caps = {c: model.max_laps(c, min_end) for c in combo}
-            if any(caps[c] < 1 for c in combo) or sum(caps[c] for c in combo) < laps:
+            caps = [cap(c, i == 0) for i, c in enumerate(combo)]
+            fx = [(int(fixed[i]) if i < len(fixed) and fixed[i] not in (None, "") else None) for i in range(len(combo))]
+            if any(f is not None and f > caps[i] for i, f in enumerate(fx)):
                 continue
-            # reparto inicial proporcional a la vida de cada neumático
-            tot = sum(caps[c] for c in combo)
-            st = [{"c": c, "n": max(1, round(laps * caps[c] / tot))} for c in combo]
-            diff = laps - sum(s["n"] for s in st)
-            i = 0
-            while diff and i < 500:
-                j = i % len(st)
-                if diff > 0 and st[j]["n"] < caps[st[j]["c"]]:
-                    st[j]["n"] += 1; diff -= 1
-                elif diff < 0 and st[j]["n"] > 1:
-                    st[j]["n"] -= 1; diff += 1
-                i += 1
-            if diff:
+            if any(c < 1 for c in caps) or sum(f if f is not None else caps[i] for i, f in enumerate(fx)) < remaining:
                 continue
-            # orden: probar el más duro primero y el más blando primero, quedarse con el mejor
-            best = None
-            for order in (sorted(st, key=lambda s: -model.delta[s["c"]]), sorted(st, key=lambda s: model.delta[s["c"]])):
-                cur = [dict(x) for x in order]
-                tt, _ = model.simulate(cur, laps, fuel_per_lap, fuel_margin)
-                improved = True
-                while improved:                       # búsqueda local: mover vueltas entre tramos
-                    improved = False
-                    for a in range(len(cur)):
-                        for b in range(len(cur)):
-                            if a == b or cur[a]["n"] <= 1 or cur[b]["n"] >= caps[cur[b]["c"]]:
-                                continue
-                            cur[a]["n"] -= 1; cur[b]["n"] += 1
-                            t2, _ = model.simulate(cur, laps, fuel_per_lap, fuel_margin)
-                            if t2 < tt - 1e-6:
-                                tt, improved = t2, True
-                            else:
-                                cur[a]["n"] += 1; cur[b]["n"] -= 1
-                if best is None or tt < best[0]:
-                    best = (tt, cur)
-            tt, cur = best
-            _, prof = model.simulate(cur, laps, fuel_per_lap, fuel_margin)
-            ends = [round(model.tyre_after(s["c"], s["n"])) for s in cur]
-            res.append({"stops": stops, "stints": [{"c": s["c"], "n": s["n"], "end": e} for s, e in zip(cur, ends)],
-                        "time": tt, "minEnd": min(ends), "profile": prof})
-    res.sort(key=lambda r: r["time"])
+            free = [i for i, f in enumerate(fx) if f is None]
+            rest = remaining - sum(f for f in fx if f is not None)
+            if (free and rest < len(free)) or (not free and rest != 0):
+                continue
+            st = [{"c": c, "n": fx[i] if fx[i] is not None else 1, "off": off0 if i == 0 and start else 0} for i, c in enumerate(combo)]
+            if free:
+                tot = sum(caps[i] for i in free)
+                for i in free:
+                    st[i]["n"] = max(1, min(caps[i], round(rest * caps[i] / tot)))
+                diff = rest - sum(st[i]["n"] for i in free)
+                k = 0
+                while diff and k < 1000:
+                    i = free[k % len(free)]
+                    if diff > 0 and st[i]["n"] < caps[i]:
+                        st[i]["n"] += 1; diff -= 1
+                    elif diff < 0 and st[i]["n"] > 1:
+                        st[i]["n"] -= 1; diff += 1
+                    k += 1
+                if diff:
+                    continue
+            tt, _ = model.simulate(st, remaining, fuel_per_lap, fuel_margin, fuel0, done)
+            improved = True
+            while improved and len(free) > 1:                 # búsqueda local entre tramos libres
+                improved = False
+                for a in free:
+                    for b in free:
+                        if a == b or st[a]["n"] <= 1 or st[b]["n"] >= caps[b]:
+                            continue
+                        st[a]["n"] -= 1; st[b]["n"] += 1
+                        t2, _ = model.simulate(st, remaining, fuel_per_lap, fuel_margin, fuel0, done)
+                        if t2 < tt - 1e-6:
+                            tt, improved = t2, True
+                        else:
+                            st[a]["n"] += 1; st[b]["n"] -= 1
+            _, prof = model.simulate(st, remaining, fuel_per_lap, fuel_margin, fuel0, done)
+            ends = [round(model.tyre_after(x["c"], x["off"] + x["n"])) for x in st]
+            pen = 0.0
+            ps = cons.get("prefStart")
+            if ps and not start and combo[0] != ps:
+                if cons.get("prefMode") == "force":
+                    continue
+                pen = float(cons.get("prefPenalty", 3.0))
+            fuel_need = remaining * fuel_per_lap
+            results.append({"stops": stops, "stints": [{"c": x["c"], "n": x["n"], "end": e, "min": me[x["c"]]} for x, e in zip(st, ends)],
+                            "time": tt, "rank": tt + pen, "penalty": pen, "minEnd": min(ends), "profile": prof,
+                            "fuelShort": round(fuel_need - fuel0, 1) if fuel0 is not None and fuel0 < fuel_need else None})
+    results.sort(key=lambda r: r["rank"])
     seen, out = set(), []
-    for r in res:
-        key = tuple((s["c"], s["n"]) for s in r["stints"])
+    for r in results:
+        key = tuple((x["c"], x["n"]) for x in r["stints"])
         if key in seen:
             continue
         seen.add(key)
         out.append(r)
-    best = out[0]["time"] if out else 0
+    best = min((r["time"] for r in out), default=0)
     for r in out:
         r["gap"] = round(r["time"] - best, 1)
-        r["label"] = "→".join(f"{s['c']}{s['n']}" for s in r["stints"])
-    return out[:6]
+        r["label"] = "→".join(f"{x['c']}{x['n']}" for x in r["stints"])
+        r["stopsRange"] = stops_range
+    return out[:8]
+
+
+def diagnose(model, laps, min_end, cons=None):
+    """Explica por qué no hay estrategia: vida máxima de cada compuesto con el mínimo pedido."""
+    cons = cons or {}
+    me = {c: float(cons.get("minEnd", {}).get(c, min_end)) for c in ALL}
+    life = {c: model.max_laps(c, me[c]) for c in DRY}
+    raw = cons.get("seq") or []
+    msg = []
+    best = max(life.values()) if life else 0
+    if any(c in ALL for c in raw):
+        tot = sum(model.max_laps(c, me[c]) if c in ALL else best for c in raw)
+        msg.append(f"Con {len(raw)} tramos ({'→'.join(c if c in ALL else 'libre' for c in raw)}) se cubren como mucho {tot} de {laps} vueltas: añade tramos o baja el mínimo.")
+    if best:
+        msg.append(f"Vida máxima con tu mínimo: " + ", ".join(f"{c} {n} v" for c, n in life.items())
+                   + f" → hacen falta al menos {math.ceil(laps / best) - 1} paradas.")
+    return {"life": life, "messages": msg}

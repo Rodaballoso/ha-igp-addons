@@ -94,6 +94,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ok_origin():
             return
         action = self.path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+        if action == "strategy":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                cons = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            except ValueError:
+                return self._send(400, {"error": "JSON inválido"})
+            return self._send(200, BOT.custom_strategy(cons))
         acts = {
             "refresh": lambda: threading.Thread(target=BOT.refresh_cycle, daemon=True).start(),
             "train": lambda: threading.Thread(target=lambda: (BOT.train_cycle(), BOT.refresh_cycle()), daemon=True).start(),
