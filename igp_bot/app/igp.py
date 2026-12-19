@@ -119,10 +119,11 @@ class IGP:
                                       ("loginRemember", "on"), ("csrfName", csrf.get("name", "")),
                                       ("csrfToken", csrf.get("token", ""))], multipart=True)
         keys = sorted(k for k in resp if k not in ("csrf", "_raw")) if isinstance(resp, dict) else []
-        steps.append(f"login {resp.get('_status')} claves={keys}")
+        steps.append(f"login {resp.get('_status')} status={str(resp.get('status'))[:80]!r} csrfValid={resp.get('csrfValid')}")
         self._req(FIREUP)
         r = self.fetch("p=training")
-        steps.append(f"training {r.get('_status')} sesión={'sí' if self.is_logged(r) else 'no'}")
+        steps.append(f"training {r.get('_status')} sesión={'sí' if self.is_logged(r) else 'no'} "
+                     f"claves={sorted(k for k in r if k not in ('csrf', 'units'))[:12]} vars={len(r.get('vars') or {})}")
         log.info("Login: %s", " · ".join(steps))
         if not self.is_logged(r):
             err = resp.get("errorList") or resp.get("error") or resp.get("message") if isinstance(resp, dict) else None
