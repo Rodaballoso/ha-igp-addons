@@ -91,8 +91,6 @@ class IGP:
                 return r
         except urllib.error.HTTPError:
             pass  # sin sesión iGP puede responder 500
-        if False:
-            raise AuthError("Falta usuario o contraseña en la configuración del complemento")
         if time.time() - self.last_login_try < 1800:
             raise AuthError("Sesión caída; reintento de login en espera (máx. 1 cada 30 min)")
         self.last_login_try = time.time()
