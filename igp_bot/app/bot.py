@@ -12,7 +12,7 @@ from itertools import combinations_with_replacement
 
 from bs4 import BeautifulSoup
 
-from igp import IGP, AuthError, GuardError
+from igp import IGP, AuthError, GuardError, TransientError
 
 log = logging.getLogger("bot")
 DRY = ["SS", "S", "M", "H"]
@@ -258,6 +258,8 @@ class Bot:
         with self.lock:
             try:
                 self._train()
+            except TransientError as e:
+                self.event("warn", f"Entrenamiento aplazado: {e}")
             except (AuthError, GuardError) as e:
                 self.event("error", str(e))
             except Exception as e:
@@ -319,9 +321,14 @@ class Bot:
                 self.event("warn", "No pude leer CSRF o tokens: no se entrena")
                 continue
             self.igp.train(gtype, rows, n, pre["csrf"])
-            post = self.igp.fetch("p=training")
-            tok_after = int(post.get("_tokens", -1))
-            if tok_after < 0 or tok_after < tok_before:
+            post = self.igp.fetch("p=training", retries=6)
+            tok_after = int(post.get("_tokens", -1)) if self.igp.is_logged(post) else -1
+            if tok_after < 0:
+                self.s["paused"] = True
+                self.event("lock", "⚠️ Entrené pero no pude leer los tokens después (iGP no respondió). "
+                                   "Auto-entreno en PAUSA hasta que compruebes y pulses «Reanudar».")
+                return
+            if tok_after < tok_before:
                 self.s["tokenLock"] = True
                 self.event("lock", f"🔒 Tokens {tok_before} → {tok_after} tras entrenar. Auto-entreno BLOQUEADO.")
                 return
@@ -344,6 +351,8 @@ class Bot:
                 self.report_check()
                 self.snapshot()
                 self.s["errors"] = []
+            except TransientError as e:
+                self.s["errors"] = [str(e)]
             except (AuthError, GuardError) as e:
                 self.s["errors"] = [str(e)]
                 self.event("error", str(e))

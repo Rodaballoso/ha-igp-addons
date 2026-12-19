@@ -34,6 +34,10 @@ class AuthError(Exception):
     pass
 
 
+class TransientError(Exception):
+    pass
+
+
 class IGP:
     def __init__(self, username, password, cookie_path="/data/cookies.txt"):
         self.username, self.password = username, password
@@ -43,9 +47,16 @@ class IGP:
         except Exception:
             pass
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self._base_cookies()
         self.last_login_try = 0
         self.bad_credentials = False
         self.requests = 0
+
+    def _base_cookies(self):
+        from http.cookiejar import Cookie
+        for name, value in (("tz", "1"), ("appChannel", "release")):
+            self.jar.set_cookie(Cookie(0, name, value, None, False, "igpmanager.com", True, False, "/", True,
+                                       False, None, False, None, None, {}))
 
     # ── bajo nivel ──
     def _req(self, path, data=None, multipart=False):
@@ -85,13 +96,13 @@ class IGP:
         except ValueError:
             return {"_status": status, "_raw": raw[:400]}
 
-    def fetch(self, page, retries=2):
+    def fetch(self, page, retries=4):
         for i in range(retries + 1):
             r = self._req(f"/index.php?action=fetch&{page}&csrfName=&csrfToken=")
             if r.get("_status", 200) < 500 and "_raw" not in r:
                 return r
             log.warning("fetch %s → HTTP %s (intento %d)", page, r.get("_status"), i + 1)
-            time.sleep(2 + 3 * i)
+            time.sleep(2 + 2 * i)
         return r
 
     def _post(self, path, fields, multipart=False):
@@ -113,6 +124,8 @@ class IGP:
         r = self.fetch("p=training")
         if self.is_logged(r):
             return r
+        if r.get("_status", 200) >= 500 or "_raw" in r:
+            raise TransientError("iGP no responde ahora mismo (error 500 del servidor); se reintentará")
         if self.bad_credentials and not force:
             raise AuthError("iGP rechazó el usuario/contraseña. Corrígelos en la configuración y reinicia (no se reintenta para no bloquear tu cuenta)")
         if not force and time.time() - self.last_login_try < 600:
@@ -120,6 +133,7 @@ class IGP:
         self.last_login_try = time.time()
         steps = []
         self.jar.clear()                               # empezar limpio: sin restos de sesiones fallidas
+        self._base_cookies()
         app = self._req("/app/")                       # cookies iniciales, como el navegador
         steps.append(f"app {app.get('_status')}")
         fu = self._req(FIREUP)                         # token CSRF de la sesión
